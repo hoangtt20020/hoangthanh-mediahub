@@ -96,6 +96,12 @@ Nếu response là `202`, gọi lại đến khi `complete: true`. Có thể xem
 npx wrangler tail hoangthanh-mediahub
 ```
 
+Nếu không muốn dùng dòng lệnh, mở trang quản trị:
+
+`https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev/admin`
+
+Nhập `REINDEX_SECRET` vào ô mật khẩu rồi bấm **Reindex ngay**. Secret chỉ được gửi bằng header HTTPS và không được lưu trong trình duyệt.
+
 ## Tự động deploy từ GitHub
 
 Repository có sẵn workflow `.github/workflows/deploy.yml`. Mỗi lần push lên `main`, GitHub sẽ chạy `npm run check` trước; nếu pass thì chạy `wrangler deploy --minify`.
@@ -119,6 +125,7 @@ Các secret runtime của addon (`TMDB_API_KEY`, Google Service Account và `REI
 - `GET|HEAD /proxy/movie/{imdbId}`
 - `GET|HEAD /proxy/series/{imdbId}/{season}/{episode}`
 - `GET|POST /reindex` (Bearer token hoặc `?secret=...`)
+- `GET /admin` (trang nút Reindex thủ công)
 - `/internal/refresh-token` luôn trả 404 từ HTTP công khai; chỉ scheduled handler gọi logic refresh nội bộ.
 
 ## Cài vào Stremio

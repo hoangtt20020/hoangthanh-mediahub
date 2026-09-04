@@ -106,6 +106,16 @@ describe("HoangThanh MediaHub", () => {
     });
   });
 
+  it("serves a no-store admin page without embedding the reindex secret", async () => {
+    const response = await app.request("/admin", undefined, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const html = await response.text();
+    expect(html).toContain("Reindex ngay");
+    expect(html).not.toContain(`value="${env.REINDEX_SECRET}"`);
+  });
+
   it("reads the catalog and supports search", async () => {
     const response = await app.request(
       "/catalog/movie/hoangthanh-mediahub.json?search=thu%20nghiem",
