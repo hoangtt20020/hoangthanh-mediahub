@@ -1,0 +1,222 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { app } from "../src/index";
+import { looksLikeEpisodeFileName, parseEpisodeFileName, parseMovieFileName } from "../src/services/tmdb";
+import { tokenNeedsRefresh } from "../src/services/gdrive";
+import type { AccessTokenRecord, Bindings, MovieRecord, SeriesFilesRecord, SeriesMetaRecord } from "../src/lib/types";
+
+class MemoryKv {
+  readonly values = new Map<string, string>();
+
+  async get<T>(key: string, type?: string): Promise<T | string | null> {
+    const value = this.values.get(key);
+    if (value === undefined) return null;
+    return type === "json" ? (JSON.parse(value) as T) : value;
+  }
+
+  async put(key: string, value: string): Promise<void> {
+    this.values.set(key, value);
+  }
+
+  async delete(key: string): Promise<void> {
+    this.values.delete(key);
+  }
+}
+
+const movie: MovieRecord = {
+  imdbId: "tt1234567",
+  driveFileId: "drive-file-secret",
+  title: "Phim Thu Nghiem",
+  year: 2025,
+  poster: "https://image.tmdb.org/t/p/w500/poster.jpg",
+  background: "https://image.tmdb.org/t/p/w1280/backdrop.jpg",
+  overview: "Mo ta",
+  fileSize: 4096,
+  mimeType: "video/x-matroska",
+  modifiedTime: "2026-09-01T00:00:00.000Z",
+};
+
+const series: SeriesMetaRecord = {
+  imdbId: "tt0088509",
+  title: "Dragon Ball",
+  year: 1986,
+  poster: "https://image.tmdb.org/t/p/w500/dragon.jpg",
+  background: "https://image.tmdb.org/t/p/w1280/dragon-bg.jpg",
+  overview: "Goku tìm kiếm bảy viên ngọc rồng.",
+  videos: [{ id: "tt0088509:1:127", title: "Tập 127", season: 1, episode: 127 }],
+};
+
+const seriesFiles: SeriesFilesRecord = {
+  imdbId: "tt0088509",
+  episodes: {
+    "1:127": {
+      driveFileId: "dragon-episode-secret",
+      title: "Tập 127",
+      season: 1,
+      episode: 127,
+      fileSize: 2048,
+      mimeType: "video/x-matroska",
+      modifiedTime: "2026-09-01T00:00:00.000Z",
+    },
+  },
+};
+
+function makeEnv(kv: MemoryKv): Bindings {
+  return {
+    MEDIAHUB_KV: kv as unknown as KVNamespace,
+    TMDB_API_KEY: "test",
+    GDRIVE_SA_CLIENT_EMAIL: "test@example.com",
+    GDRIVE_SA_PRIVATE_KEY: "test",
+    GDRIVE_FOLDER_ID: "folder",
+    REINDEX_SECRET: "secret",
+  };
+}
+
+describe("HoangThanh MediaHub", () => {
+  let kv: MemoryKv;
+  let env: Bindings;
+
+  beforeEach(() => {
+    kv = new MemoryKv();
+    env = makeEnv(kv);
+    kv.values.set("movie:tt1234567", JSON.stringify(movie));
+    kv.values.set(
+      "catalog:index",
+      JSON.stringify([{ imdbId: movie.imdbId, title: movie.title, poster: movie.poster, year: movie.year }]),
+    );
+    kv.values.set("catalog:series:index", JSON.stringify([{ imdbId: series.imdbId, title: series.title, poster: series.poster, year: series.year }]));
+    kv.values.set("series:tt0088509:meta", JSON.stringify(series));
+    kv.values.set("series:tt0088509:files", JSON.stringify(seriesFiles));
+    const token: AccessTokenRecord = {
+      accessToken: "never-exposed-token",
+      obtainedAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+    };
+    kv.values.set("gdrive:access_token", JSON.stringify(token));
+  });
+
+  it("returns the required Stremio manifest", async () => {
+    const response = await app.request("/manifest.json", undefined, env);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      id: "com.hoangthanh.mediahub",
+      resources: ["catalog", "meta", "stream"],
+      types: ["movie", "series"],
+      idPrefixes: ["tt"],
+    });
+  });
+
+  it("reads the catalog and supports search", async () => {
+    const response = await app.request(
+      "/catalog/movie/hoangthanh-mediahub.json?search=thu%20nghiem",
+      undefined,
+      env,
+    );
+    expect(await response.json()).toMatchObject({ metas: [{ id: "tt1234567", type: "movie" }] });
+  });
+
+  it("returns one series catalog item and its episode metadata", async () => {
+    const catalogResponse = await app.request("/catalog/series/hoangthanh-mediahub-series.json", undefined, env);
+    expect(await catalogResponse.json()).toMatchObject({ metas: [{ id: "tt0088509", type: "series", name: "Dragon Ball" }] });
+    const metaResponse = await app.request("/meta/series/tt0088509.json", undefined, env);
+    expect(await metaResponse.json()).toMatchObject({ meta: { id: "tt0088509", type: "series", videos: [{ id: "tt0088509:1:127", episode: 127 }] } });
+  });
+
+  it("returns a private proxy URL for a series episode", async () => {
+    const response = await app.request("https://media.example/stream/series/tt0088509:1:127.json", undefined, env);
+    const text = await response.text();
+    expect(text).toContain("https://media.example/proxy/series/tt0088509/1/127");
+    expect(text).not.toContain(seriesFiles.episodes["1:127"]!.driveFileId);
+    expect(text).not.toContain("never-exposed-token");
+  });
+
+  it("never exposes the Drive file id or access token in stream results", async () => {
+    const response = await app.request(
+      "https://media.example/stream/movie/tt1234567.json",
+      undefined,
+      env,
+    );
+    const text = await response.text();
+    expect(text).toContain("https://media.example/proxy/movie/tt1234567");
+    expect(text).not.toContain(movie.driveFileId);
+    expect(text).not.toContain("never-exposed-token");
+  });
+
+  it("forwards Range and streams the upstream body", async () => {
+    const bytes = new Uint8Array(1024);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      expect(new Headers(init?.headers).get("range")).toBe("bytes=0-1023");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer never-exposed-token");
+      return new Response(bytes, {
+        status: 206,
+        headers: {
+          "content-type": "video/x-matroska",
+          "content-length": "1024",
+          "content-range": "bytes 0-1023/4096",
+          "accept-ranges": "bytes",
+        },
+      });
+    });
+    const response = await app.request(
+      "/proxy/movie/tt1234567",
+      { headers: { range: "bytes=0-1023" } },
+      env,
+    );
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-1023/4096");
+    expect((await response.arrayBuffer()).byteLength).toBe(1024);
+    fetchMock.mockRestore();
+  });
+
+  it("proxies a series episode without exposing Drive credentials", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer never-exposed-token");
+      return new Response(new Uint8Array(16), { status: 206, headers: { "content-range": "bytes 0-15/2048", "content-length": "16", "content-type": "video/x-matroska" } });
+    });
+    const response = await app.request("/proxy/series/tt0088509/1/127", { headers: { range: "bytes=0-15" } }, env);
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-15/2048");
+    expect((await response.arrayBuffer()).byteLength).toBe(16);
+    fetchMock.mockRestore();
+  });
+
+  it("parses the prescribed filename format", () => {
+    expect(parseMovieFileName("tt1234567 - Ten Phim (2025).mkv")).toEqual({
+      imdbId: "tt1234567",
+      title: "Ten Phim",
+      year: 2025,
+    });
+  });
+
+  it("parses common scene-style filenames", () => {
+    expect(parseMovieFileName("The.Dark.Knight.2008.1080p.BluRay.x265.mkv")).toEqual({
+      imdbId: null,
+      title: "The Dark Knight",
+      year: 2008,
+    });
+  });
+
+  it("parses season and episode numbers from series filenames", () => {
+    expect(parseEpisodeFileName("Dragon.Ball.1986.ViE.E127.960p.mkv")).toEqual({ season: 1, episode: 127 });
+    expect(parseEpisodeFileName("Show.S02E08.1080p.mkv")).toEqual({ season: 2, episode: 8 });
+  });
+
+  it("excludes episode filenames from the movie-only MVP", () => {
+    expect(looksLikeEpisodeFileName("Dragon.Ball.1986.ViE.E129.960p.BluRay.mkv")).toBe(true);
+    expect(looksLikeEpisodeFileName("Show.Name.S02E08.1080p.mkv")).toBe(true);
+    expect(looksLikeEpisodeFileName("Big.Hero.6.2014.1080p.mkv")).toBe(false);
+  });
+
+  it("refreshes the Google token with enough margin for cron jitter", () => {
+    const now = Date.now();
+    const record = (remainingMs: number): AccessTokenRecord => ({
+      accessToken: "token",
+      obtainedAt: now - 1_000,
+      expiresAt: now + remainingMs,
+    });
+
+    expect(tokenNeedsRefresh(record(21 * 60 * 1000), now)).toBe(false);
+    expect(tokenNeedsRefresh(record(20 * 60 * 1000), now)).toBe(true);
+    expect(tokenNeedsRefresh(null, now)).toBe(true);
+  });
+});

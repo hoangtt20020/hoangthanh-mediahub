@@ -1,0 +1,28 @@
+name = "hoangthanh-mediahub"
+main = "src/index.ts"
+compatibility_date = "2026-09-03"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[secrets]
+required = [
+  "TMDB_API_KEY",
+  "GDRIVE_SA_CLIENT_EMAIL",
+  "GDRIVE_SA_PRIVATE_KEY",
+  "GDRIVE_FOLDER_ID",
+  "REINDEX_SECRET",
+]
+
+[[kv_namespaces]]
+binding = "MEDIAHUB_KV"
+id = "df1cfa7417b4491da287514c404183e2"
+preview_id = "c569f23f14cf41a08933d6492925f4b5"
+
+[triggers]
+# Tick every 15 minutes; code refreshes when <=20 minutes remain. The 5-minute
+# safety margin absorbs cron jitter while retaining roughly a 45-minute cadence.
+crons = ["*/15 * * * *", "17 2 * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1

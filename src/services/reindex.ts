@@ -1,0 +1,344 @@
+import { errorMessage, log } from "../lib/log";
+import type {
+  Bindings,
+  CatalogEntry,
+  DriveFile,
+  DriveIndex,
+  DriveIndexEntry,
+  ReindexResult,
+  SeriesMetaRecord,
+} from "../lib/types";
+import {
+  deleteMovie,
+  deleteSeries,
+  getAccessToken,
+  getCatalog,
+  getDriveIndex,
+  getSeriesCatalog,
+  putCatalog,
+  putDriveIndex,
+  putMovie,
+  putSeriesCatalog,
+  putSeriesFiles,
+  putSeriesMeta,
+} from "./cache";
+import { listDriveVideosRecursively } from "./gdrive";
+import {
+  episodeKey,
+  parseEpisodeFileName,
+  parseMovieFileName,
+  resolveMovie,
+  resolveSeries,
+} from "./tmdb";
+
+const MAX_TASKS_PER_RUN = 20;
+const MAX_FREE_PLAN_SUBREQUESTS = 50;
+const SUBREQUEST_HEADROOM = 5;
+const PARSER_VERSION = 3;
+
+export class ReindexError extends Error {
+  constructor(message: string, readonly status = 500) {
+    super(message);
+  }
+}
+
+interface SeriesGroup {
+  folderId: string;
+  folderName: string;
+  files: DriveFile[];
+}
+
+type ReindexTask =
+  | { kind: "movie"; file: DriveFile; cost: number }
+  | { kind: "series"; group: SeriesGroup; cost: number }
+  | { kind: "orphan"; file: DriveFile; cost: number };
+
+function seriesFolderFor(file: DriveFile): { id: string; name: string } | null {
+  const path = [...file.folderPath].reverse();
+  const withImdb = path.find((folder) => Boolean(parseMovieFileName(folder.name).imdbId));
+  if (withImdb) return withImdb;
+  const candidate = path.find((folder) => !/^season[ ._-]*\d+$/i.test(folder.name) && !/^(series|shows?|tv)$/i.test(folder.name));
+  return candidate ?? null;
+}
+
+function changedFile(file: DriveFile, previous: DriveIndexEntry | undefined, expectedType?: "movie" | "series"): boolean {
+  return !previous || previous.parserVersion !== PARSER_VERSION || previous.modifiedTime !== file.modifiedTime ||
+    previous.fileName !== file.name || (expectedType ? previous.mediaType !== expectedType : false);
+}
+
+function changedSeriesGroup(group: SeriesGroup, driveIndex: DriveIndex): boolean {
+  const currentIds = new Set(group.files.map((file) => file.id));
+  if (group.files.some((file) => {
+    const previous = driveIndex[file.id];
+    return !previous || previous.parserVersion !== PARSER_VERSION || previous.modifiedTime !== file.modifiedTime ||
+      previous.fileName !== file.name || previous.mediaType === "movie" || previous.seriesFolderId !== group.folderId;
+  })) return true;
+  return Object.entries(driveIndex).some(
+    ([fileId, entry]) => entry.seriesFolderId === group.folderId && !currentIds.has(fileId),
+  );
+}
+
+function preview(imdbId: string, title: string, poster: string | null, year: number | null): CatalogEntry {
+  return { imdbId, title, poster, year };
+}
+
+function writeSeriesIndexEntry(
+  driveIndex: DriveIndex,
+  file: DriveFile,
+  seriesId: string | null,
+  seriesFolderId: string,
+  season?: number,
+  episode?: number,
+): void {
+  driveIndex[file.id] = {
+    modifiedTime: file.modifiedTime,
+    imdbId: seriesId,
+    parserVersion: PARSER_VERSION,
+    fileName: file.name,
+    mediaType: seriesId ? "series" : undefined,
+    seriesFolderId,
+    season,
+    episode,
+  };
+}
+
+export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
+  const token = await getAccessToken(env.MEDIAHUB_KV);
+  if (!token) throw new ReindexError("Google access token is not available; wait for the refresh cron", 503);
+
+  const [{ files, requestCount }, driveIndex, oldCatalog, oldSeriesCatalog] = await Promise.all([
+    listDriveVideosRecursively(env.GDRIVE_FOLDER_ID, token.accessToken),
+    getDriveIndex(env.MEDIAHUB_KV),
+    getCatalog(env.MEDIAHUB_KV),
+    getSeriesCatalog(env.MEDIAHUB_KV),
+  ]);
+  const currentIds = new Set(files.map((file) => file.id));
+  const catalogById = new Map(oldCatalog.map((entry) => [entry.imdbId, entry]));
+  const seriesCatalogById = new Map(oldSeriesCatalog.map((entry) => [entry.imdbId, entry]));
+  const oldSeriesIds = new Set(
+    Object.values(driveIndex).filter((entry) => entry.mediaType === "series" && entry.imdbId).map((entry) => entry.imdbId!),
+  );
+  let catalogChanged = false;
+  let seriesCatalogChanged = false;
+  let indexChanged = false;
+  let removed = 0;
+  const changedSeriesFolders = new Set<string>();
+
+  for (const [fileId, previous] of Object.entries(driveIndex)) {
+    if (currentIds.has(fileId)) continue;
+    delete driveIndex[fileId];
+    indexChanged = true;
+    if (previous.seriesFolderId) changedSeriesFolders.add(previous.seriesFolderId);
+    if (previous.mediaType === "movie" && previous.imdbId) {
+      await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
+      if (catalogById.delete(previous.imdbId)) catalogChanged = true;
+      removed += 1;
+    }
+  }
+
+  const groups = new Map<string, SeriesGroup>();
+  const movieFiles: DriveFile[] = [];
+  const orphanEpisodes: DriveFile[] = [];
+  for (const file of files) {
+    const episode = parseEpisodeFileName(file.name);
+    if (!episode) {
+      movieFiles.push(file);
+      continue;
+    }
+    const folder = seriesFolderFor(file);
+    if (!folder) {
+      orphanEpisodes.push(file);
+      continue;
+    }
+    const group = groups.get(folder.id) ?? { folderId: folder.id, folderName: folder.name, files: [] };
+    group.files.push(file);
+    groups.set(folder.id, group);
+  }
+
+  const tasks: ReindexTask[] = [];
+  for (const group of groups.values()) {
+    if (changedSeriesFolders.has(group.folderId) || changedSeriesGroup(group, driveIndex)) {
+      const seasons = group.files.map((file) => parseEpisodeFileName(file.name)?.season ?? 1);
+      tasks.push({ kind: "series", group, cost: 2 + new Set(seasons).size });
+    }
+  }
+  for (const file of movieFiles) {
+    if (changedFile(file, driveIndex[file.id], "movie")) tasks.push({ kind: "movie", file, cost: 2 });
+  }
+  for (const file of orphanEpisodes) {
+    if (changedFile(file, driveIndex[file.id])) tasks.push({ kind: "orphan", file, cost: 0 });
+  }
+
+  const availableSubrequests = Math.max(0, MAX_FREE_PLAN_SUBREQUESTS - SUBREQUEST_HEADROOM - requestCount);
+  let remainingSubrequests = availableSubrequests;
+  let processed = 0;
+  let indexed = 0;
+  let moviesIndexed = 0;
+  let seriesIndexed = 0;
+  let episodesIndexed = 0;
+  let unmatched = 0;
+  let failed = 0;
+
+  for (const task of tasks) {
+    if (processed >= MAX_TASKS_PER_RUN || task.cost > remainingSubrequests) break;
+    processed += 1;
+    remainingSubrequests -= task.cost;
+    try {
+      if (task.kind === "orphan") {
+        writeSeriesIndexEntry(driveIndex, task.file, null, "");
+        indexChanged = true;
+        unmatched += 1;
+        continue;
+      }
+
+      if (task.kind === "movie") {
+        const previous = driveIndex[task.file.id];
+        const tmdb = await resolveMovie(task.file, env.TMDB_API_KEY);
+        if (!tmdb) {
+          if (previous?.mediaType === "movie" && previous.imdbId) {
+            await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
+            if (catalogById.delete(previous.imdbId)) catalogChanged = true;
+          }
+          driveIndex[task.file.id] = {
+            modifiedTime: task.file.modifiedTime,
+            imdbId: null,
+            parserVersion: PARSER_VERSION,
+            fileName: task.file.name,
+          };
+          indexChanged = true;
+          unmatched += 1;
+          continue;
+        }
+        const movie = {
+          ...tmdb,
+          driveFileId: task.file.id,
+          fileSize: task.file.size ? Number(task.file.size) : null,
+          mimeType: task.file.mimeType,
+          modifiedTime: task.file.modifiedTime,
+        };
+        await putMovie(env.MEDIAHUB_KV, movie);
+        catalogById.set(movie.imdbId, preview(movie.imdbId, movie.title, movie.poster, movie.year));
+        catalogChanged = true;
+        driveIndex[task.file.id] = {
+          modifiedTime: task.file.modifiedTime,
+          imdbId: movie.imdbId,
+          parserVersion: PARSER_VERSION,
+          fileName: task.file.name,
+          mediaType: "movie",
+        };
+        indexChanged = true;
+        indexed += 1;
+        moviesIndexed += 1;
+        log("info", "reindex_movie_indexed", { imdbId: movie.imdbId });
+        continue;
+      }
+
+      const group = task.group;
+      const seasons = group.files.map((file) => parseEpisodeFileName(file.name)?.season ?? 1);
+      const tmdb = await resolveSeries(group.folderName, seasons, env.TMDB_API_KEY);
+      if (!tmdb) {
+        for (const file of group.files) writeSeriesIndexEntry(driveIndex, file, null, group.folderId);
+        indexChanged = true;
+        unmatched += group.files.length;
+        log("warn", "reindex_series_unmatched", { folderName: group.folderName, files: group.files.length });
+        continue;
+      }
+
+      const previousSeriesIds = new Set(
+        Object.values(driveIndex).filter((entry) => entry.seriesFolderId === group.folderId && entry.imdbId).map((entry) => entry.imdbId!),
+      );
+      const episodes: Record<string, { driveFileId: string; title: string; season: number; episode: number; fileSize: number | null; mimeType: string; modifiedTime: string }> = {};
+      const videos: SeriesMetaRecord["videos"] = [];
+      const seen = new Set<string>();
+      for (const file of [...group.files].sort((a, b) => a.name.localeCompare(b.name))) {
+        const parsed = parseEpisodeFileName(file.name);
+        if (!parsed) continue;
+        const key = episodeKey(parsed.season, parsed.episode);
+        if (seen.has(key)) {
+          log("warn", "reindex_duplicate_episode", { seriesId: tmdb.imdbId, key });
+          continue;
+        }
+        seen.add(key);
+        const metadata = tmdb.episodes[key];
+        const title = metadata?.title ?? `Tập ${parsed.episode}`;
+        videos.push({
+          id: `${tmdb.imdbId}:${parsed.season}:${parsed.episode}`,
+          title,
+          season: parsed.season,
+          episode: parsed.episode,
+          released: metadata?.released,
+          overview: metadata?.overview,
+          thumbnail: metadata?.thumbnail,
+        });
+        episodes[key] = {
+          driveFileId: file.id,
+          title,
+          season: parsed.season,
+          episode: parsed.episode,
+          fileSize: file.size ? Number(file.size) : null,
+          mimeType: file.mimeType,
+          modifiedTime: file.modifiedTime,
+        };
+        writeSeriesIndexEntry(driveIndex, file, tmdb.imdbId, group.folderId, parsed.season, parsed.episode);
+      }
+      const series: SeriesMetaRecord = {
+        imdbId: tmdb.imdbId,
+        title: tmdb.title,
+        year: tmdb.year,
+        poster: tmdb.poster,
+        background: tmdb.background,
+        overview: tmdb.overview,
+        videos: videos.sort((a, b) => a.season - b.season || a.episode - b.episode),
+      };
+      await putSeriesMeta(env.MEDIAHUB_KV, series);
+      await putSeriesFiles(env.MEDIAHUB_KV, { imdbId: tmdb.imdbId, episodes });
+      for (const oldId of previousSeriesIds) {
+        if (oldId === tmdb.imdbId) continue;
+        await deleteSeries(env.MEDIAHUB_KV, oldId);
+        if (seriesCatalogById.delete(oldId)) seriesCatalogChanged = true;
+      }
+      seriesCatalogById.set(tmdb.imdbId, preview(tmdb.imdbId, tmdb.title, tmdb.poster, tmdb.year));
+      seriesCatalogChanged = true;
+      indexChanged = true;
+      indexed += 1;
+      seriesIndexed += 1;
+      episodesIndexed += Object.keys(episodes).length;
+      log("info", "reindex_series_indexed", { seriesId: tmdb.imdbId, episodes: Object.keys(episodes).length });
+    } catch (error) {
+      failed += 1;
+      log("error", "reindex_task_failed", { kind: task.kind, error: errorMessage(error) });
+    }
+  }
+
+  const activeSeriesIds = new Set(
+    Object.entries(driveIndex).filter(([fileId, entry]) => currentIds.has(fileId) && entry.mediaType === "series" && entry.imdbId).map(([, entry]) => entry.imdbId!),
+  );
+  for (const oldId of oldSeriesIds) {
+    if (activeSeriesIds.has(oldId)) continue;
+    await deleteSeries(env.MEDIAHUB_KV, oldId);
+    if (seriesCatalogById.delete(oldId)) seriesCatalogChanged = true;
+    removed += 1;
+  }
+
+  if (indexChanged) await putDriveIndex(env.MEDIAHUB_KV, driveIndex);
+  if (catalogChanged || oldCatalog.length === 0) await putCatalog(env.MEDIAHUB_KV, [...catalogById.values()].sort((a, b) => a.title.localeCompare(b.title)));
+  if (seriesCatalogChanged || oldSeriesCatalog.length === 0) await putSeriesCatalog(env.MEDIAHUB_KV, [...seriesCatalogById.values()].sort((a, b) => a.title.localeCompare(b.title)));
+
+  const remaining = tasks.length - processed + failed;
+  const result: ReindexResult = {
+    scanned: files.length,
+    changed: tasks.length,
+    processed,
+    indexed,
+    removed,
+    unmatched,
+    failed,
+    remaining,
+    complete: remaining === 0,
+    moviesIndexed,
+    seriesIndexed,
+    episodesIndexed,
+  };
+  log("info", "reindex_complete", { ...result });
+  return result;
+}

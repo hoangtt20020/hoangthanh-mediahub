@@ -1,0 +1,131 @@
+# HoangThanh MediaHub
+
+Stremio addon dành cho thư viện phim cá nhân trong Google Drive. Addon hỗ trợ `movie` và `series`, dùng TMDB cho metadata và proxy luồng video qua Cloudflare Worker để không lộ Google Drive file ID hoặc OAuth access token cho client.
+
+## Bản đang chạy
+
+- Worker: `https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev`
+- Manifest cài Stremio: `https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev/manifest.json`
+- Phiên bản này đã được kiểm thử E2E với Google Drive thật, gồm HTTP Range `bytes=0-1023`.
+
+## Kiến trúc và giới hạn
+
+- `/stream/movie/{imdbId}.json` chỉ trả URL `/proxy/movie/{imdbId}` của chính Worker.
+- `/proxy/*` chỉ đọc metadata và access token đã cache trong KV, forward nguyên `Range`, rồi pipe `ReadableStream` từ Google Drive. Endpoint này không ký JWT, không refresh OAuth và không buffer file.
+- Trigger `*/15 * * * *` kiểm tra token mỗi 15 phút nhưng chỉ ký JWT khi token còn tối đa 20 phút. Biên an toàn 5 phút tránh cron bị trượt qua ranh giới hết hạn, đồng thời vẫn tạo nhịp refresh thực tế khoảng 45 phút.
+- Trigger `17 2 * * *` reindex mỗi ngày lúc 02:17 UTC.
+- Reindex so sánh `modifiedTime`, tên file và thư mục trong `drive:index`; chỉ nhóm mới/thay đổi tạo KV write.
+- Thư mục có IMDb ID và các file `S01E001` hoặc `E001` được gom thành một mục `series`. Metadata công khai nằm ở `series:{imdbId}:meta`, ánh xạ Drive riêng tư ở `series:{imdbId}:files`.
+- Do Workers Free giới hạn subrequest mỗi invocation, reindex gọi TMDB theo bộ/mùa (không gọi từng tập) và trả HTTP `202` nếu còn nhóm chờ xử lý.
+
+Dự án nhắm tới Cloudflare Workers Free plan, catalog dưới 500 phim và dưới 10 người xem đồng thời. Việc proxy video vẫn tiêu thụ request Worker; hãy theo dõi quota request hằng ngày và chính sách/quota của Google Drive API.
+
+## Chuẩn bị Google và TMDB
+
+1. Tạo project trong Google Cloud Console, bật **Google Drive API**.
+2. Tạo Service Account, tạo JSON key, giữ lại `client_email` và `private_key`.
+3. Share thư mục Drive gốc cho email Service Account với quyền **Viewer**. Các thư mục con phải kế thừa quyền hoặc được share tương ứng.
+4. Tạo TMDB API v3 key tại trang cài đặt tài khoản TMDB.
+5. Đặt tên file movie ưu tiên theo dạng `tt1234567 - Ten Phim (2025).mkv`. Với series, đặt tên thư mục dạng `tt0088509 - Dragon Ball (1986)` và file dạng `S01E001 - Ten tap.mkv` hoặc `E001 - Ten tap.mkv`. Nếu thiếu IMDb ID ở thư mục, addon tìm TMDB theo tên và năm.
+
+Không commit file JSON của Service Account, `.dev.vars`, access token hoặc bất kỳ secret nào.
+
+## Cài đặt và kiểm tra local
+
+```bash
+npm install
+copy .dev.vars.example .dev.vars
+npm run cf-types
+npm run check
+npm run dev
+```
+
+Điền giá trị thật vào `.dev.vars`. Với `wrangler dev --test-scheduled`, có thể gọi scheduled handler local theo hướng dẫn Wrangler hiển thị.
+
+## Tạo KV và cấu hình
+
+```bash
+npx wrangler login
+npx wrangler kv namespace create MEDIAHUB_KV
+npx wrangler kv namespace create MEDIAHUB_KV_preview
+```
+
+Điền hai ID thật vào `id` và `preview_id` của `wrangler.toml`. Cấu hình đã chứa đúng hai Cron Trigger:
+
+```toml
+[triggers]
+crons = ["*/15 * * * *", "17 2 * * *"]
+```
+
+## Set secrets
+
+Chạy từng lệnh và nhập giá trị tại prompt ẩn của Wrangler:
+
+```bash
+npx wrangler secret put TMDB_API_KEY
+npx wrangler secret put GDRIVE_SA_CLIENT_EMAIL
+npx wrangler secret put GDRIVE_SA_PRIVATE_KEY
+npx wrangler secret put GDRIVE_FOLDER_ID
+npx wrangler secret put REINDEX_SECRET
+```
+
+Private key phải bao gồm cả `-----BEGIN PRIVATE KEY-----` và `-----END PRIVATE KEY-----`; code chấp nhận cả newline thật và chuỗi `\n`.
+
+## Deploy
+
+```bash
+npm run check
+npx wrangler deploy --minify
+```
+
+Sau deploy, chờ trigger 15 phút gần nhất tạo `gdrive:access_token`. Có thể kiểm tra key mà không in token:
+
+```bash
+npx wrangler kv key get gdrive:access_token --binding MEDIAHUB_KV --remote
+```
+
+Khởi chạy reindex thủ công. Header được khuyến nghị vì query string có thể xuất hiện trong access log:
+
+```bash
+curl -H "Authorization: Bearer YOUR_REINDEX_SECRET" https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev/reindex
+```
+
+Nếu response là `202`, gọi lại đến khi `complete: true`. Có thể xem structured logs bằng:
+
+```bash
+npx wrangler tail hoangthanh-mediahub
+```
+
+## Endpoint
+
+- `GET /manifest.json`
+- `GET /catalog/movie/hoangthanh-mediahub.json?skip=0&search=...`
+- `GET /catalog/series/hoangthanh-mediahub-series.json?skip=0&search=...`
+- `GET /meta/movie/{imdbId}.json`
+- `GET /meta/series/{imdbId}.json` (trả danh sách tập)
+- `GET /stream/movie/{imdbId}.json`
+- `GET /stream/series/{imdbId}:{season}:{episode}.json`
+- `GET|HEAD /proxy/movie/{imdbId}`
+- `GET|HEAD /proxy/series/{imdbId}/{season}/{episode}`
+- `GET|POST /reindex` (Bearer token hoặc `?secret=...`)
+- `/internal/refresh-token` luôn trả 404 từ HTTP công khai; chỉ scheduled handler gọi logic refresh nội bộ.
+
+## Cài vào Stremio
+
+Sau khi deploy, mở **Stremio → Addons → Install via URL** và dán:
+
+`https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev/manifest.json`
+
+Các catalog **HoangThanh MediaHub - Movies** và **HoangThanh MediaHub - Series** sẽ xuất hiện sau khi reindex hoàn tất. Mở Dragon Ball để chọn từng tập; proxy vẫn hỗ trợ seek bằng HTTP Range.
+
+## Checklist E2E
+
+1. `GET /manifest.json` trả JSON đúng schema.
+2. Gọi `/reindex` đến `complete: true`, rồi đọc `catalog:index` từ KV.
+3. Catalog trả phim thật; lấy một `imdbId`.
+4. Stream response chỉ chứa URL proxy của Worker.
+5. Proxy không Range trả `200` và `Content-Length`.
+6. Proxy với `Range: bytes=0-1023` trả `206`, `Content-Range` và đúng 1024 byte.
+7. `gdrive:access_token` có `expiresAt` trong tương lai.
+
+Không coi deploy hoàn tất nếu một bước trên chưa pass.

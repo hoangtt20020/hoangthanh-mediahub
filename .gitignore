@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+work/
+.dev.vars
+dist/
+coverage/
+*.log
