@@ -110,7 +110,9 @@ describe("HoangThanh MediaHub", () => {
     const response = await app.request("/admin", undefined, env);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const contentSecurityPolicy = response.headers.get("content-security-policy");
+    expect(contentSecurityPolicy).toContain("default-src 'none'");
+    expect(contentSecurityPolicy).toContain("connect-src 'self'");
     const html = await response.text();
     expect(html).toContain("Reindex ngay");
     expect(html).not.toContain(`value="${env.REINDEX_SECRET}"`);

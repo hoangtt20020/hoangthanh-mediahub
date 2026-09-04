@@ -65,7 +65,8 @@ export function adminPage(): Response {
     headers: {
       "content-type": "text/html; charset=UTF-8",
       "cache-control": "no-store",
-      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+      "content-security-policy":
+        "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
     },
