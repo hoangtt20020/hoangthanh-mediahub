@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
 import { looksLikeEpisodeFileName, parseEpisodeFileName, parseMovieFileName } from "../src/services/tmdb";
-import { tokenNeedsRefresh } from "../src/services/gdrive";
+import { configuredDriveFolderIds, listDriveVideosFromRoots, tokenNeedsRefresh } from "../src/services/gdrive";
 import type { AccessTokenRecord, Bindings, MovieRecord, SeriesFilesRecord, SeriesMetaRecord } from "../src/lib/types";
 
 class MemoryKv {
@@ -92,6 +92,72 @@ describe("HoangThanh MediaHub", () => {
       expiresAt: Date.now() + 3_600_000,
     };
     kv.values.set("gdrive:access_token", JSON.stringify(token));
+  });
+
+  it("combines and deduplicates configured Drive roots", () => {
+    expect(configuredDriveFolderIds("primary", "secondary, primary\nthird")).toEqual([
+      "primary",
+      "secondary",
+      "third",
+    ]);
+  });
+
+  it("keeps scanning other Drive roots when one root is not accessible", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const query = url.searchParams.get("q") ?? "";
+      if (query.includes("'primary' in parents")) {
+        return Response.json({
+          files: [{
+            id: "movie-file",
+            name: "tt1234567 - Phim Thu Nghiem (2025).mkv",
+            mimeType: "video/x-matroska",
+            size: "4096",
+            modifiedTime: "2026-09-01T00:00:00.000Z",
+          }],
+        });
+      }
+      return Response.json({ error: { message: "File not found" } }, { status: 404 });
+    });
+
+    const result = await listDriveVideosFromRoots(["primary", "shared"], "token");
+
+    expect(result.files.map((file) => file.id)).toEqual(["movie-file"]);
+    expect(result.requestCount).toBe(2);
+    expect(result.failedRoots).toEqual([
+      { folderId: "shared", error: "Google Drive list failed (404): File not found" },
+    ]);
+    fetchMock.mockRestore();
+  });
+
+  it("preserves the existing catalog while a configured Drive root is inaccessible", async () => {
+    env.GDRIVE_FOLDER_IDS = "shared";
+    kv.values.set("drive:index", JSON.stringify({
+      [movie.driveFileId]: {
+        modifiedTime: movie.modifiedTime,
+        imdbId: movie.imdbId,
+        parserVersion: 3,
+        fileName: "tt1234567 - Phim Thu Nghiem (2025).mkv",
+        mediaType: "movie",
+      },
+    }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: { message: "File not found" } }, { status: 404 }),
+    );
+
+    const response = await app.request("/reindex", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    const result = await response.json();
+
+    expect(response.status).toBe(202);
+    expect(result).toMatchObject({ complete: false, removed: 0, rootsConfigured: 2, rootsFailed: 2 });
+    expect(await kv.get(`movie:${movie.imdbId}`, "json")).toMatchObject({ imdbId: movie.imdbId });
+    expect(await kv.get("catalog:index", "json")).toEqual([
+      { imdbId: movie.imdbId, title: movie.title, poster: movie.poster, year: movie.year },
+    ]);
+    fetchMock.mockRestore();
   });
 
   it("returns the required Stremio manifest", async () => {

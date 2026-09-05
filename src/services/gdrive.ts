@@ -37,6 +37,28 @@ interface FolderQueueItem {
   path: DriveFolderRef[];
 }
 
+export interface DriveRootScanFailure {
+  folderId: string;
+  error: string;
+}
+
+class DriveListError extends Error {
+  constructor(message: string, readonly requestCount: number) {
+    super(message);
+  }
+}
+
+export function configuredDriveFolderIds(
+  primaryFolderId: string,
+  additionalFolderIds?: string,
+): string[] {
+  return [...new Set(
+    [primaryFolderId, ...(additionalFolderIds ?? "").split(/[\s,;]+/)]
+      .map((folderId) => folderId.trim())
+      .filter(Boolean),
+  )];
+}
+
 export async function exchangeServiceAccountToken(
   env: SecretBindings,
 ): Promise<AccessTokenRecord> {
@@ -105,8 +127,9 @@ export async function listDriveVideosRecursively(
       requestCount += 1;
       const payload = await response.json<DriveListResponse>();
       if (!response.ok) {
-        throw new Error(
+        throw new DriveListError(
           `Google Drive list failed (${response.status}): ${payload.error?.message ?? "unknown error"}`,
+          requestCount,
         );
       }
 
@@ -130,6 +153,34 @@ export async function listDriveVideosRecursively(
     subrequests: requestCount,
   });
   return { files, requestCount };
+}
+
+export async function listDriveVideosFromRoots(
+  folderIds: string[],
+  accessToken: string,
+): Promise<{
+  files: DriveFile[];
+  requestCount: number;
+  failedRoots: DriveRootScanFailure[];
+}> {
+  const filesById = new Map<string, DriveFile>();
+  const failedRoots: DriveRootScanFailure[] = [];
+  let requestCount = 0;
+
+  for (const folderId of folderIds) {
+    try {
+      const result = await listDriveVideosRecursively(folderId, accessToken);
+      requestCount += result.requestCount;
+      for (const file of result.files) filesById.set(file.id, file);
+    } catch (error) {
+      requestCount += error instanceof DriveListError ? error.requestCount : 1;
+      const message = error instanceof Error ? error.message : String(error);
+      failedRoots.push({ folderId, error: message });
+      log("warn", "gdrive_root_scan_failed", { folderId, error: message });
+    }
+  }
+
+  return { files: [...filesById.values()], requestCount, failedRoots };
 }
 
 export function driveMediaUrl(fileId: string): string {

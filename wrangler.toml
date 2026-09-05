@@ -4,6 +4,11 @@ compatibility_date = "2026-09-03"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+[vars]
+# Additional roots are best-effort: an inaccessible root is reported without
+# deleting catalog entries collected from the other roots.
+GDRIVE_FOLDER_IDS = "1FsK9iRyA8d36bbMBdyEgJHMFwQ6fV4yF"
+
 [secrets]
 required = [
   "TMDB_API_KEY",

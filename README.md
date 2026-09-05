@@ -71,6 +71,12 @@ npx wrangler secret put REINDEX_SECRET
 
 Private key phải bao gồm cả `-----BEGIN PRIVATE KEY-----` và `-----END PRIVATE KEY-----`; code chấp nhận cả newline thật và chuỗi `\n`.
 
+`GDRIVE_FOLDER_ID` là thư viện chính. Có thể thêm nhiều thư viện bằng biến thường
+`GDRIVE_FOLDER_IDS`, ngăn cách ID bằng dấu phẩy, dấu chấm phẩy hoặc xuống dòng. Scanner
+gộp và khử trùng lặp file từ mọi thư viện. Nếu một thư viện tạm thời trả 403/404,
+những thư viện còn lại vẫn được quét và catalog hiện có không bị xóa nhầm; kết quả
+reindex trả `rootsConfigured`, `rootsScanned`, `rootsFailed` và `complete: false`.
+
 ## Deploy
 
 ```bash

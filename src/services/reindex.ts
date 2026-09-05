@@ -22,7 +22,7 @@ import {
   putSeriesFiles,
   putSeriesMeta,
 } from "./cache";
-import { listDriveVideosRecursively } from "./gdrive";
+import { configuredDriveFolderIds, listDriveVideosFromRoots } from "./gdrive";
 import {
   episodeKey,
   parseEpisodeFileName,
@@ -106,8 +106,9 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   const token = await getAccessToken(env.MEDIAHUB_KV);
   if (!token) throw new ReindexError("Google access token is not available; wait for the refresh cron", 503);
 
-  const [{ files, requestCount }, driveIndex, oldCatalog, oldSeriesCatalog] = await Promise.all([
-    listDriveVideosRecursively(env.GDRIVE_FOLDER_ID, token.accessToken),
+  const folderIds = configuredDriveFolderIds(env.GDRIVE_FOLDER_ID, env.GDRIVE_FOLDER_IDS);
+  const [{ files, requestCount, failedRoots }, driveIndex, oldCatalog, oldSeriesCatalog] = await Promise.all([
+    listDriveVideosFromRoots(folderIds, token.accessToken),
     getDriveIndex(env.MEDIAHUB_KV),
     getCatalog(env.MEDIAHUB_KV),
     getSeriesCatalog(env.MEDIAHUB_KV),
@@ -124,15 +125,17 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   let removed = 0;
   const changedSeriesFolders = new Set<string>();
 
-  for (const [fileId, previous] of Object.entries(driveIndex)) {
-    if (currentIds.has(fileId)) continue;
-    delete driveIndex[fileId];
-    indexChanged = true;
-    if (previous.seriesFolderId) changedSeriesFolders.add(previous.seriesFolderId);
-    if (previous.mediaType === "movie" && previous.imdbId) {
-      await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
-      if (catalogById.delete(previous.imdbId)) catalogChanged = true;
-      removed += 1;
+  if (failedRoots.length === 0) {
+    for (const [fileId, previous] of Object.entries(driveIndex)) {
+      if (currentIds.has(fileId)) continue;
+      delete driveIndex[fileId];
+      indexChanged = true;
+      if (previous.seriesFolderId) changedSeriesFolders.add(previous.seriesFolderId);
+      if (previous.mediaType === "movie" && previous.imdbId) {
+        await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
+        if (catalogById.delete(previous.imdbId)) catalogChanged = true;
+        removed += 1;
+      }
     }
   }
 
@@ -177,7 +180,7 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   let seriesIndexed = 0;
   let episodesIndexed = 0;
   let unmatched = 0;
-  let failed = 0;
+  let failed = failedRoots.length;
 
   for (const task of tasks) {
     if (processed >= MAX_TASKS_PER_RUN || task.cost > remainingSubrequests) break;
@@ -313,11 +316,13 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   const activeSeriesIds = new Set(
     Object.entries(driveIndex).filter(([fileId, entry]) => currentIds.has(fileId) && entry.mediaType === "series" && entry.imdbId).map(([, entry]) => entry.imdbId!),
   );
-  for (const oldId of oldSeriesIds) {
-    if (activeSeriesIds.has(oldId)) continue;
-    await deleteSeries(env.MEDIAHUB_KV, oldId);
-    if (seriesCatalogById.delete(oldId)) seriesCatalogChanged = true;
-    removed += 1;
+  if (failedRoots.length === 0) {
+    for (const oldId of oldSeriesIds) {
+      if (activeSeriesIds.has(oldId)) continue;
+      await deleteSeries(env.MEDIAHUB_KV, oldId);
+      if (seriesCatalogById.delete(oldId)) seriesCatalogChanged = true;
+      removed += 1;
+    }
   }
 
   if (indexChanged) await putDriveIndex(env.MEDIAHUB_KV, driveIndex);
@@ -338,6 +343,9 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
     moviesIndexed,
     seriesIndexed,
     episodesIndexed,
+    rootsConfigured: folderIds.length,
+    rootsScanned: folderIds.length - failedRoots.length,
+    rootsFailed: failedRoots.length,
   };
   log("info", "reindex_complete", { ...result });
   return result;

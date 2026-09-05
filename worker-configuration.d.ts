@@ -7,6 +7,7 @@ interface __BaseEnv_Env {
 	GDRIVE_SA_CLIENT_EMAIL: string;
 	GDRIVE_SA_PRIVATE_KEY: string;
 	GDRIVE_FOLDER_ID: string;
+	GDRIVE_FOLDER_IDS?: string;
 	REINDEX_SECRET: string;
 }
 declare namespace Cloudflare {
@@ -20,7 +21,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "TMDB_API_KEY" | "GDRIVE_SA_CLIENT_EMAIL" | "GDRIVE_SA_PRIVATE_KEY" | "GDRIVE_FOLDER_ID" | "REINDEX_SECRET">> {}
+interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "TMDB_API_KEY" | "GDRIVE_SA_CLIENT_EMAIL" | "GDRIVE_SA_PRIVATE_KEY" | "GDRIVE_FOLDER_ID" | "GDRIVE_FOLDER_IDS" | "REINDEX_SECRET">> {}
 }
 
 // Begin runtime types
