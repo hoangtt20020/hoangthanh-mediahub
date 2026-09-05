@@ -2,4 +2,5 @@ TMDB_API_KEY=replace_with_tmdb_v3_api_key
 GDRIVE_SA_CLIENT_EMAIL=service-account-name@project-id.iam.gserviceaccount.com
 GDRIVE_SA_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 GDRIVE_FOLDER_ID=replace_with_google_drive_folder_id
+GDRIVE_FOLDER_IDS=optional_additional_folder_ids_separated_by_commas
 REINDEX_SECRET=replace_with_a_long_random_secret
