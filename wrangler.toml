@@ -7,7 +7,7 @@ workers_dev = true
 [vars]
 # Additional roots are best-effort: an inaccessible root is reported without
 # deleting catalog entries collected from the other roots.
-GDRIVE_FOLDER_IDS = "1FsK9iRyA8d36bbMBdyEgJHMFwQ6fV4yF"
+GDRIVE_FOLDER_IDS = "1MQHgDuM-j6fRGpdRbQqs8KRqfxmNk0JY"
 
 [secrets]
 required = [
