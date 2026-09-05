@@ -137,4 +137,7 @@ export interface ReindexResult {
   moviesIndexed: number;
   seriesIndexed: number;
   episodesIndexed: number;
+  rootsConfigured: number;
+  rootsScanned: number;
+  rootsFailed: number;
 }
