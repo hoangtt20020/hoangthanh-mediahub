@@ -181,7 +181,75 @@ describe("HoangThanh MediaHub", () => {
     expect(contentSecurityPolicy).toContain("connect-src 'self'");
     const html = await response.text();
     expect(html).toContain("Reindex ngay");
+    expect(html).toContain("Tải danh sách thư viện");
+    expect(html).toContain("Lưu và Reindex");
     expect(html).not.toContain(`value="${env.REINDEX_SECRET}"`);
+  });
+
+  it("loads environment Drive roots until an admin saves an override", async () => {
+    env.GDRIVE_FOLDER_IDS = "second-folder-id";
+    const response = await app.request("/admin/libraries", {
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      folderIds: ["folder", "second-folder-id"],
+      source: "environment",
+    });
+  });
+
+  it("lets an authorized admin replace and deduplicate the Drive root list", async () => {
+    const first = "1FsK9iRyA8d36bbMBdyEgJHMFwQ6fV4yF";
+    const second = "1MQHgDuM-j6fRGpdRbQqs8KRqfxmNk0JY";
+    const saveResponse = await app.request("/admin/libraries", {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${env.REINDEX_SECRET}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ folderIds: [first, `https://drive.google.com/drive/u/0/folders/${second}`, first] }),
+    }, env);
+    expect(saveResponse.status).toBe(200);
+    expect(await saveResponse.json()).toEqual({ folderIds: [first, second], saved: true });
+
+    const loadResponse = await app.request("/admin/libraries", {
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    expect(await loadResponse.json()).toEqual({ folderIds: [first, second], source: "admin" });
+  });
+
+  it("protects Drive root management and rejects an empty list", async () => {
+    expect((await app.request("/admin/libraries", undefined, env)).status).toBe(401);
+    const response = await app.request("/admin/libraries", {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${env.REINDEX_SECRET}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ folderIds: [] }),
+    }, env);
+    expect(response.status).toBe(400);
+  });
+
+  it("uses the Admin-saved roots instead of the environment roots during reindex", async () => {
+    const savedRoot = "1SavedRootFolderId1234567890";
+    kv.values.set("config:gdrive_roots", JSON.stringify({ folderIds: [savedRoot] }));
+    const queries: string[] = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      queries.push(new URL(String(input)).searchParams.get("q") ?? "");
+      return Response.json({ files: [] });
+    });
+
+    const response = await app.request("/reindex", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ rootsConfigured: 1, rootsScanned: 1 });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain(`'${savedRoot}' in parents`);
+    expect(queries[0]).not.toContain("'folder' in parents");
+    fetchMock.mockRestore();
   });
 
   it("reads the catalog and supports search", async () => {
