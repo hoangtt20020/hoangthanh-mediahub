@@ -4,7 +4,7 @@ import { errorMessage, log } from "./lib/log";
 import type { Bindings } from "./lib/types";
 import { movieCatalog, seriesCatalog } from "./routes/catalog";
 import { adminPage } from "./routes/admin";
-import { denyPublicRefresh, manualReindex, refreshTokenJob } from "./routes/internal";
+import { adminLibraries, denyPublicRefresh, manualReindex, refreshTokenJob } from "./routes/internal";
 import { manifest } from "./routes/manifest";
 import { movieMeta, seriesMeta } from "./routes/meta";
 import { movieProxy, seriesProxy } from "./routes/proxy";
@@ -13,7 +13,7 @@ import { reindexDrive } from "./services/reindex";
 
 const app = new Hono<{ Bindings: Bindings }>();
 
-app.use("*", cors({ origin: "*", allowMethods: ["GET", "HEAD", "OPTIONS"] }));
+app.use("*", cors({ origin: "*", allowMethods: ["GET", "HEAD", "POST", "PUT", "OPTIONS"], allowHeaders: ["Authorization", "Content-Type"] }));
 app.get("/", (c) => c.json({ name: "HoangThanh MediaHub", manifest: "/manifest.json" }));
 app.get("/admin", adminPage);
 app.get("/manifest.json", manifest);
@@ -29,6 +29,8 @@ app.get("/manifest.json", manifest);
   app.on("HEAD", "/proxy/series/:imdbId/:season/:episode", seriesProxy);
 app.get("/reindex", manualReindex);
 app.post("/reindex", manualReindex);
+app.get("/admin/libraries", adminLibraries);
+app.put("/admin/libraries", adminLibraries);
 app.all("/internal/refresh-token", denyPublicRefresh);
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.onError((error, c) => {
