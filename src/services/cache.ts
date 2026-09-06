@@ -12,6 +12,7 @@ const CATALOG_KEY = "catalog:index";
 const SERIES_CATALOG_KEY = "catalog:series:index";
 const DRIVE_INDEX_KEY = "drive:index";
 const TOKEN_KEY = "gdrive:access_token";
+const DRIVE_ROOTS_KEY = "config:gdrive_roots";
 const SERIES_META_PREFIX = "series:";
 const SERIES_FILES_SUFFIX = ":files";
 
@@ -81,4 +82,14 @@ export async function getAccessToken(kv: KVNamespace): Promise<AccessTokenRecord
 
 export async function putAccessToken(kv: KVNamespace, token: AccessTokenRecord): Promise<void> {
   await kv.put(TOKEN_KEY, JSON.stringify(token));
+}
+
+export async function getDriveRoots(kv: KVNamespace): Promise<string[] | null> {
+  const record = await kv.get<{ folderIds?: unknown }>(DRIVE_ROOTS_KEY, "json");
+  if (!record || !Array.isArray(record.folderIds)) return null;
+  return record.folderIds.filter((value): value is string => typeof value === "string");
+}
+
+export async function putDriveRoots(kv: KVNamespace, folderIds: string[]): Promise<void> {
+  await kv.put(DRIVE_ROOTS_KEY, JSON.stringify({ folderIds, updatedAt: new Date().toISOString() }));
 }

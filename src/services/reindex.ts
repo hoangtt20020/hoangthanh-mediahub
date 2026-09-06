@@ -14,6 +14,7 @@ import {
   getAccessToken,
   getCatalog,
   getDriveIndex,
+  getDriveRoots,
   getSeriesCatalog,
   putCatalog,
   putDriveIndex,
@@ -106,7 +107,8 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   const token = await getAccessToken(env.MEDIAHUB_KV);
   if (!token) throw new ReindexError("Google access token is not available; wait for the refresh cron", 503);
 
-  const folderIds = configuredDriveFolderIds(env.GDRIVE_FOLDER_ID, env.GDRIVE_FOLDER_IDS);
+  const savedFolderIds = await getDriveRoots(env.MEDIAHUB_KV);
+  const folderIds = savedFolderIds ?? configuredDriveFolderIds(env.GDRIVE_FOLDER_ID, env.GDRIVE_FOLDER_IDS);
   const [{ files, requestCount, failedRoots }, driveIndex, oldCatalog, oldSeriesCatalog] = await Promise.all([
     listDriveVideosFromRoots(folderIds, token.accessToken),
     getDriveIndex(env.MEDIAHUB_KV),
@@ -132,9 +134,25 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
       indexChanged = true;
       if (previous.seriesFolderId) changedSeriesFolders.add(previous.seriesFolderId);
       if (previous.mediaType === "movie" && previous.imdbId) {
-        await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
-        if (catalogById.delete(previous.imdbId)) catalogChanged = true;
+        const replacement = Object.entries(driveIndex).find(
+          ([candidateId, entry]) => candidateId !== fileId && currentIds.has(candidateId) &&
+            entry.mediaType === "movie" && entry.imdbId === previous.imdbId,
+        );
+        if (replacement) {
+          replacement[1].parserVersion = 0;
+          indexChanged = true;
+        } else {
+          await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
+          if (catalogById.delete(previous.imdbId)) catalogChanged = true;
+        }
         removed += 1;
+      }
+      if (previous.mediaType === "series" && previous.imdbId) {
+        const replacement = Object.entries(driveIndex).find(
+          ([candidateId, entry]) => candidateId !== fileId && currentIds.has(candidateId) &&
+            entry.mediaType === "series" && entry.imdbId === previous.imdbId && entry.seriesFolderId,
+        );
+        if (replacement?.[1].seriesFolderId) changedSeriesFolders.add(replacement[1].seriesFolderId);
       }
     }
   }
