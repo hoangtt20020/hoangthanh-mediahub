@@ -108,6 +108,19 @@ Nếu không muốn dùng dòng lệnh, mở trang quản trị:
 
 Nhập `REINDEX_SECRET` vào ô mật khẩu rồi bấm **Reindex ngay**. Secret chỉ được gửi bằng header HTTPS và không được lưu trong trình duyệt.
 
+Trang Admin cũng cho phép quản lý động danh sách thư viện Drive:
+
+1. Nhập `REINDEX_SECRET` và bấm **Tải danh sách thư viện**.
+2. Dán folder ID hoặc URL Google Drive để thêm thư viện; bấm **Xóa** ở dòng cần bỏ.
+3. Bấm **Lưu danh sách** hoặc **Lưu và Reindex**.
+
+Danh sách được lưu trong KV dưới cấu hình riêng và trở thành nguồn cấu hình chính
+cho các lần reindex sau. Trước lần lưu đầu tiên, Worker vẫn dùng
+`GDRIVE_FOLDER_ID` và `GDRIVE_FOLDER_IDS` hiện có. Hệ thống yêu cầu giữ ít nhất
+một thư viện và hỗ trợ tối đa 20 thư viện. Xóa một thư viện khỏi danh sách chỉ có
+hiệu lực sau khi bấm lưu; lần reindex kế tiếp sẽ loại nội dung không còn nằm trong
+bất kỳ thư viện đang cấu hình nào.
+
 ## Tự động deploy từ GitHub
 
 Repository có sẵn workflow `.github/workflows/deploy.yml`. Mỗi lần push lên `main`, GitHub sẽ chạy `npm run check` trước; nếu pass thì chạy `wrangler deploy --minify`.
