@@ -3,17 +3,23 @@ const ADMIN_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>HoangThanh MediaHub - Reindex</title>
+  <title>HoangThanh MediaHub - Quản trị</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    body { max-width: 560px; margin: 3rem auto; padding: 0 1rem; background: #111827; color: #f9fafb; }
+    body { max-width: 680px; margin: 3rem auto; padding: 0 1rem; background: #111827; color: #f9fafb; }
     main { background: #1f2937; border: 1px solid #374151; border-radius: 14px; padding: 1.5rem; }
     h1 { margin-top: 0; font-size: 1.35rem; }
     p { color: #d1d5db; line-height: 1.5; }
     label { display: block; margin: 1.2rem 0 .4rem; font-weight: 600; }
     input { box-sizing: border-box; width: 100%; padding: .75rem; border: 1px solid #4b5563; border-radius: 8px; background: #111827; color: #fff; }
-    button { margin-top: 1rem; width: 100%; padding: .75rem; border: 0; border-radius: 8px; background: #7c3aed; color: #fff; font-weight: 700; cursor: pointer; }
+    button { margin-top: 1rem; padding: .75rem; border: 0; border-radius: 8px; background: #7c3aed; color: #fff; font-weight: 700; cursor: pointer; }
     button:disabled { cursor: wait; opacity: .65; }
+    .full { width: 100%; }
+    .secondary { background: #374151; }
+    .danger { background: #991b1b; margin: 0; white-space: nowrap; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+    .root { display: flex; gap: .5rem; margin-top: .6rem; }
+    .root input { flex: 1; }
     pre { white-space: pre-wrap; word-break: break-word; background: #111827; padding: .75rem; border-radius: 8px; min-height: 1.5rem; }
     .hint { font-size: .9rem; }
   </style>
@@ -21,39 +27,101 @@ const ADMIN_HTML = `<!doctype html>
 <body>
   <main>
     <h1>HoangThanh MediaHub</h1>
-    <p>Reindex Google Drive để cập nhật phim và series mới.</p>
+    <p>Quản lý các thư viện Google Drive và cập nhật catalog.</p>
     <form id="reindex-form">
       <label for="secret">REINDEX_SECRET</label>
       <input id="secret" type="password" autocomplete="off" required>
-      <button id="submit" type="submit">Reindex ngay</button>
+      <button id="load" class="full secondary" type="button">Tải danh sách thư viện</button>
+      <div id="libraries" hidden>
+        <label>Thư viện Google Drive</label>
+        <div id="roots"></div>
+        <button id="add" class="full secondary" type="button">+ Thêm thư viện</button>
+        <div class="actions">
+          <button id="save" type="button">Lưu danh sách</button>
+          <button id="save-reindex" type="button">Lưu và Reindex</button>
+        </div>
+      </div>
+      <button id="submit" class="full" type="submit">Chỉ Reindex ngay</button>
     </form>
-    <p class="hint">Secret chỉ được gửi qua HTTPS trong header Authorization và không lưu trên trình duyệt.</p>
+    <p class="hint">Secret chỉ được gửi qua HTTPS trong header Authorization và không lưu trên trình duyệt. Có thể dán folder ID hoặc URL thư mục Drive.</p>
     <pre id="result" role="status"></pre>
   </main>
   <script>
     const form = document.getElementById('reindex-form');
     const secret = document.getElementById('secret');
     const submit = document.getElementById('submit');
+    const load = document.getElementById('load');
+    const libraries = document.getElementById('libraries');
+    const roots = document.getElementById('roots');
+    const add = document.getElementById('add');
+    const save = document.getElementById('save');
+    const saveReindex = document.getElementById('save-reindex');
     const result = document.getElementById('result');
+    const buttons = [load, add, save, saveReindex, submit];
+    function setBusy(busy) { buttons.forEach((button) => button.disabled = busy); }
+    function authHeaders(json = false) {
+      const headers = { Authorization: 'Bearer ' + secret.value, Accept: 'application/json' };
+      if (json) headers['Content-Type'] = 'application/json';
+      return headers;
+    }
+    function addRoot(value = '') {
+      const row = document.createElement('div');
+      row.className = 'root';
+      const input = document.createElement('input');
+      input.className = 'folder-id'; input.type = 'text';
+      input.placeholder = 'Folder ID hoặc URL Google Drive'; input.value = value;
+      const remove = document.createElement('button');
+      remove.type = 'button'; remove.className = 'danger'; remove.textContent = 'Xóa';
+      remove.addEventListener('click', () => row.remove());
+      row.append(input, remove); roots.append(row);
+    }
+    function folderIds() {
+      return [...document.querySelectorAll('.folder-id')].map((input) => input.value.trim()).filter(Boolean);
+    }
+    async function loadLibraries() {
+      if (!secret.value) throw new Error('Hãy nhập REINDEX_SECRET trước');
+      const response = await fetch('/admin/libraries', { headers: authHeaders() });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Không tải được danh sách');
+      roots.textContent = ''; payload.folderIds.forEach(addRoot); libraries.hidden = false;
+      result.textContent = 'Đã tải ' + payload.folderIds.length + ' thư viện.';
+    }
+    async function saveLibraries() {
+      const response = await fetch('/admin/libraries', {
+        method: 'PUT', headers: authHeaders(true), body: JSON.stringify({ folderIds: folderIds() })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Không lưu được danh sách');
+      result.textContent = 'Đã lưu ' + payload.folderIds.length + ' thư viện.';
+    }
+    async function reindex() {
+      const response = await fetch('/reindex', { method: 'POST', headers: authHeaders() });
+      const payload = await response.json();
+      result.textContent = response.ok
+        ? (payload.complete ? 'Hoàn tất:\\n' : 'Đã xử lý một phần, hãy bấm lại nếu còn chờ:\\n') + JSON.stringify(payload, null, 2)
+        : 'Lỗi ' + response.status + ': ' + (payload.error || 'Không thể reindex');
+    }
+    load.addEventListener('click', async () => {
+      setBusy(true); result.textContent = 'Đang tải danh sách...';
+      try { await loadLibraries(); } catch (error) { result.textContent = 'Lỗi: ' + error.message; }
+      finally { setBusy(false); }
+    });
+    add.addEventListener('click', () => addRoot());
+    save.addEventListener('click', async () => {
+      setBusy(true); result.textContent = 'Đang lưu...';
+      try { await saveLibraries(); } catch (error) { result.textContent = 'Lỗi: ' + error.message; }
+      finally { setBusy(false); }
+    });
+    saveReindex.addEventListener('click', async () => {
+      setBusy(true); result.textContent = 'Đang lưu và quét Google Drive...';
+      try { await saveLibraries(); await reindex(); } catch (error) { result.textContent = 'Lỗi: ' + error.message; }
+      finally { secret.value = ''; setBusy(false); }
+    });
     form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      submit.disabled = true;
-      result.textContent = 'Đang quét Google Drive...';
-      try {
-        const response = await fetch('/reindex', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + secret.value, Accept: 'application/json' }
-        });
-        const payload = await response.json();
-        result.textContent = response.ok
-          ? (payload.complete ? 'Hoàn tất:\\n' : 'Đã xử lý một phần, hãy bấm lại nếu còn chờ:\\n') + JSON.stringify(payload, null, 2)
-          : 'Lỗi ' + response.status + ': ' + (payload.error || 'Không thể reindex');
-      } catch (error) {
-        result.textContent = 'Không kết nối được Worker: ' + error.message;
-      } finally {
-        secret.value = '';
-        submit.disabled = false;
-      }
+      event.preventDefault(); setBusy(true); result.textContent = 'Đang quét Google Drive...';
+      try { await reindex(); }
+      catch (error) { result.textContent = 'Không kết nối được Worker: ' + error.message; }
+      finally { secret.value = ''; setBusy(false); }
     });
   </script>
 </body>
