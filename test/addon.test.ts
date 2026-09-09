@@ -321,6 +321,62 @@ describe("HoangThanh MediaHub", () => {
     expect(secondPayload.metas).toHaveLength(1);
   });
 
+  it("removes the old movie record when a file is renamed to a different IMDb ID", async () => {
+    const fileId = "renamed-movie-file";
+    kv.values.set("drive:index", JSON.stringify({
+      [fileId]: {
+        modifiedTime: "2026-09-01T00:00:00.000Z",
+        imdbId: "tt1234567",
+        parserVersion: 3,
+        fileName: "tt1234567 - ABC (2022).mkv",
+        mediaType: "movie",
+      },
+    }));
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/drive/v3/files?")) {
+        return Response.json({ files: [{
+          id: fileId,
+          name: "tt1965046 - Rock of Ages The Rolling Stones (2008).mkv",
+          mimeType: "video/x-matroska",
+          size: "4096",
+          modifiedTime: "2026-09-03T00:00:00.000Z",
+        }] });
+      }
+      if (url.includes("/find/tt1965046")) {
+        return Response.json({ movie_results: [{ id: 1965046, title: "Rock of Ages: The Rolling Stones" }] });
+      }
+      if (url.includes("/movie/1965046")) {
+        return Response.json({
+          id: 1965046,
+          imdb_id: "tt1965046",
+          title: "Rock of Ages: The Rolling Stones",
+          release_date: "2008-01-01",
+          overview: "",
+          poster_path: null,
+          backdrop_path: null,
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const response = await app.request("/reindex", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await kv.get("movie:tt1234567")).toBeNull();
+    expect(await kv.get("movie:tt1965046", "json")).toMatchObject({ imdbId: "tt1965046" });
+    expect(await kv.get("catalog:index", "json")).toEqual([{
+      imdbId: "tt1965046",
+      title: "Rock of Ages: The Rolling Stones",
+      poster: null,
+      year: 2008,
+    }]);
+    fetchMock.mockRestore();
+  });
+
   it("returns one series catalog item and its episode metadata", async () => {
     const catalogResponse = await app.request("/catalog/series/hoangthanh-mediahub-series.json", undefined, env);
     expect(await catalogResponse.json()).toMatchObject({ metas: [{ id: "tt0088509", type: "series", name: "Dragon Ball" }] });

@@ -237,6 +237,15 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
           mimeType: task.file.mimeType,
           modifiedTime: task.file.modifiedTime,
         };
+        if (previous?.mediaType === "movie" && previous.imdbId && previous.imdbId !== movie.imdbId) {
+          await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
+          if (catalogById.delete(previous.imdbId)) catalogChanged = true;
+          log("info", "reindex_movie_id_changed", {
+            fileId: task.file.id,
+            oldImdbId: previous.imdbId,
+            newImdbId: movie.imdbId,
+          });
+        }
         await putMovie(env.MEDIAHUB_KV, movie);
         catalogById.set(movie.imdbId, preview(movie.imdbId, movie.title, movie.poster, movie.year));
         catalogChanged = true;
