@@ -4,7 +4,7 @@ import { errorMessage, log } from "./lib/log";
 import type { Bindings } from "./lib/types";
 import { movieCatalog, seriesCatalog } from "./routes/catalog";
 import { adminPage } from "./routes/admin";
-import { adminLibraries, denyPublicRefresh, manualReindex, refreshTokenJob } from "./routes/internal";
+import { adminLibraries, denyPublicRefresh, manualReindex, refreshTokenJob, unmatchedDiagnostics } from "./routes/internal";
 import { manifest } from "./routes/manifest";
 import { movieMeta, seriesMeta } from "./routes/meta";
 import { movieProxy, seriesProxy } from "./routes/proxy";
@@ -31,6 +31,7 @@ app.get("/reindex", manualReindex);
 app.post("/reindex", manualReindex);
 app.get("/admin/libraries", adminLibraries);
 app.put("/admin/libraries", adminLibraries);
+app.get("/admin/unmatched", unmatchedDiagnostics);
 app.all("/internal/refresh-token", denyPublicRefresh);
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.onError((error, c) => {

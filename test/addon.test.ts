@@ -183,7 +183,47 @@ describe("HoangThanh MediaHub", () => {
     expect(html).toContain("Reindex ngay");
     expect(html).toContain("Tải danh sách thư viện");
     expect(html).toContain("Lưu và Reindex");
+    expect(html).toContain("Xem file chưa ghép TMDB");
     expect(html).not.toContain(`value="${env.REINDEX_SECRET}"`);
+  });
+
+  it("reports unmatched files with a filename repair suggestion", async () => {
+    kv.values.set("drive:index", JSON.stringify({
+      "movie-unmatched": {
+        modifiedTime: "2026-09-02T00:00:00.000Z",
+        imdbId: null,
+        parserVersion: 3,
+        fileName: "The.Unknown.Movie.2025.1080p.mkv",
+      },
+      "episode-unmatched": {
+        modifiedTime: "2026-09-02T00:00:00.000Z",
+        imdbId: null,
+        parserVersion: 3,
+        fileName: "Dragon.Ball.E01.mkv",
+        seriesFolderId: "dragon-folder",
+      },
+    }));
+
+    expect((await app.request("/admin/unmatched", undefined, env)).status).toBe(401);
+    const response = await app.request("/admin/unmatched", {
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      total: 2,
+      items: [
+        {
+          fileName: "Dragon.Ball.E01.mkv",
+          category: "series",
+          suggestion: "Thư mục: tt0088509 - Ten Series (Nam); tập: S01E01 - Ten tap.mkv",
+        },
+        {
+          fileName: "The.Unknown.Movie.2025.1080p.mkv",
+          category: "movie",
+          suggestion: "tt1234567 - Ten Phim (2025).mkv",
+        },
+      ],
+    });
   });
 
   it("loads environment Drive roots until an admin saves an override", async () => {

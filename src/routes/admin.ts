@@ -42,6 +42,7 @@ const ADMIN_HTML = `<!doctype html>
         </div>
       </div>
       <button id="submit" class="full" type="submit">Chỉ Reindex ngay</button>
+      <button id="unmatched" class="full secondary" type="button">Xem file chưa ghép TMDB</button>
     </form>
     <p class="hint">Secret chỉ được gửi qua HTTPS trong header Authorization và không lưu trên trình duyệt. Có thể dán folder ID hoặc URL thư mục Drive.</p>
     <pre id="result" role="status"></pre>
@@ -56,8 +57,9 @@ const ADMIN_HTML = `<!doctype html>
     const add = document.getElementById('add');
     const save = document.getElementById('save');
     const saveReindex = document.getElementById('save-reindex');
+    const unmatched = document.getElementById('unmatched');
     const result = document.getElementById('result');
-    const buttons = [load, add, save, saveReindex, submit];
+    const buttons = [load, add, save, saveReindex, submit, unmatched];
     function setBusy(busy) { buttons.forEach((button) => button.disabled = busy); }
     function authHeaders(json = false) {
       const headers = { Authorization: 'Bearer ' + secret.value, Accept: 'application/json' };
@@ -101,6 +103,17 @@ const ADMIN_HTML = `<!doctype html>
         ? (payload.complete ? 'Hoàn tất:\\n' : 'Đã xử lý một phần, hãy bấm lại nếu còn chờ:\\n') + JSON.stringify(payload, null, 2)
         : 'Lỗi ' + response.status + ': ' + (payload.error || 'Không thể reindex');
     }
+    async function loadUnmatched() {
+      if (!secret.value) throw new Error('Hãy nhập REINDEX_SECRET trước');
+      const response = await fetch('/admin/unmatched?limit=500', { headers: authHeaders() });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Không đọc được danh sách unmatched');
+      const lines = payload.items.map((item, index) =>
+        (index + 1) + '. ' + item.fileName + '\n   Loại: ' + item.category + '\n   Lý do: ' + item.reason + '\n   Gợi ý: ' + item.suggestion
+      );
+      result.textContent = 'Tổng file chưa ghép TMDB: ' + payload.total +
+        '\nHiển thị: ' + payload.returned + '\n\n' + (lines.join('\n\n') || 'Không còn file unmatched.');
+    }
     load.addEventListener('click', async () => {
       setBusy(true); result.textContent = 'Đang tải danh sách...';
       try { await loadLibraries(); } catch (error) { result.textContent = 'Lỗi: ' + error.message; }
@@ -122,6 +135,11 @@ const ADMIN_HTML = `<!doctype html>
       try { await reindex(); }
       catch (error) { result.textContent = 'Không kết nối được Worker: ' + error.message; }
       finally { secret.value = ''; setBusy(false); }
+    });
+    unmatched.addEventListener('click', async () => {
+      setBusy(true); result.textContent = 'Đang đọc danh sách file chưa ghép TMDB...';
+      try { await loadUnmatched(); } catch (error) { result.textContent = 'Lỗi: ' + error.message; }
+      finally { setBusy(false); }
     });
   </script>
 </body>

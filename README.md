@@ -121,6 +121,11 @@ một thư viện và hỗ trợ tối đa 20 thư viện. Xóa một thư việ
 hiệu lực sau khi bấm lưu; lần reindex kế tiếp sẽ loại nội dung không còn nằm trong
 bất kỳ thư viện đang cấu hình nào.
 
+Để kiểm tra các file đã quét nhưng chưa ghép được TMDB, nhập `REINDEX_SECRET` rồi bấm
+**Xem file chưa ghép TMDB**. Trang sẽ hiển thị tên file, loại movie/series, lý do thất bại
+và mẫu tên nên đổi sang. Endpoint tương ứng là `GET /admin/unmatched` và chỉ yêu cầu
+Bearer `REINDEX_SECRET`; dữ liệu này không được Stremio truy cập.
+
 ## Tự động deploy từ GitHub
 
 Repository có sẵn workflow `.github/workflows/deploy.yml`. Mỗi lần push lên `main`, GitHub sẽ chạy `npm run check` trước; nếu pass thì chạy `wrangler deploy --minify`.
@@ -145,6 +150,7 @@ Các secret runtime của addon (`TMDB_API_KEY`, Google Service Account và `REI
 - `GET|HEAD /proxy/series/{imdbId}/{season}/{episode}`
 - `GET|POST /reindex` (Bearer token hoặc `?secret=...`)
 - `GET /admin` (trang nút Reindex thủ công)
+- `GET /admin/unmatched` (danh sách file chưa ghép TMDB, yêu cầu Bearer token)
 - `/internal/refresh-token` luôn trả 404 từ HTTP công khai; chỉ scheduled handler gọi logic refresh nội bộ.
 
 ## Cài vào Stremio

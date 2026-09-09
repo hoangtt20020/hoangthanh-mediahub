@@ -1,9 +1,10 @@
 import type { Context } from "hono";
 import { errorMessage, log } from "../lib/log";
 import type { Bindings } from "../lib/types";
-import { getAccessToken, getDriveRoots, putAccessToken, putDriveRoots } from "../services/cache";
+import { getAccessToken, getDriveIndex, getDriveRoots, putAccessToken, putDriveRoots } from "../services/cache";
 import { configuredDriveFolderIds, exchangeServiceAccountToken, tokenNeedsRefresh } from "../services/gdrive";
 import { reindexDrive, ReindexError } from "../services/reindex";
+import { looksLikeEpisodeFileName, parseMovieFileName } from "../services/tmdb";
 
 const encoder = new TextEncoder();
 
@@ -94,6 +95,63 @@ export async function manualReindex(c: Context<{ Bindings: Bindings }>): Promise
     log("error", "reindex_failed", { error: errorMessage(error), status });
     return c.json({ error: errorMessage(error) }, status as 500 | 503);
   }
+}
+
+interface UnmatchedDiagnostic {
+  fileId: string;
+  fileName: string;
+  modifiedTime: string;
+  category: "movie" | "series";
+  reason: string;
+  suggestion: string;
+}
+
+function describeUnmatched(fileId: string, entry: { fileName?: string; modifiedTime: string; seriesFolderId?: string }): UnmatchedDiagnostic {
+  const fileName = entry.fileName?.trim() || "(không có tên file trong drive:index)";
+  if (entry.seriesFolderId || looksLikeEpisodeFileName(fileName)) {
+    return {
+      fileId,
+      fileName,
+      modifiedTime: entry.modifiedTime,
+      category: "series",
+      reason: entry.seriesFolderId
+        ? "Không tìm được metadata series trên TMDB từ tên thư mục"
+        : "Tên file giống tập phim nhưng chưa xác định được thư mục series",
+      suggestion: "Thư mục: tt0088509 - Ten Series (Nam); tập: S01E01 - Ten tap.mkv",
+    };
+  }
+
+  const parsed = parseMovieFileName(fileName);
+  const reason = parsed.imdbId
+    ? "IMDb ID có trong tên nhưng TMDB không trả metadata phim"
+    : parsed.title
+      ? "Không tìm được phim trên TMDB theo tên/năm"
+      : "Tên file không có IMDb ID hoặc tên phim đủ rõ để tìm TMDB";
+  return {
+    fileId,
+    fileName,
+    modifiedTime: entry.modifiedTime,
+    category: "movie",
+    reason,
+    suggestion: "tt1234567 - Ten Phim (2025).mkv",
+  };
+}
+
+export async function unmatchedDiagnostics(c: Context<{ Bindings: Bindings }>): Promise<Response> {
+  if (!(await isAuthorized(c))) return c.json({ error: "Unauthorized" }, 401);
+  const requestedLimit = Number(c.req.query("limit") ?? "200");
+  const limit = Number.isFinite(requestedLimit) ? Math.min(500, Math.max(1, Math.floor(requestedLimit))) : 200;
+  const driveIndex = await getDriveIndex(c.env.MEDIAHUB_KV);
+  const items = Object.entries(driveIndex)
+    .filter(([, entry]) => entry.imdbId === null)
+    .map(([fileId, entry]) => describeUnmatched(fileId, entry))
+    .sort((a, b) => a.fileName.localeCompare(b.fileName, "vi"));
+  return c.json({
+    total: items.length,
+    returned: Math.min(limit, items.length),
+    limit,
+    items: items.slice(0, limit),
+  });
 }
 
 export function denyPublicRefresh(c: Context<{ Bindings: Bindings }>): Response {
