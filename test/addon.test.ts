@@ -185,6 +185,9 @@ describe("HoangThanh MediaHub", () => {
     expect(html).toContain("Lưu và Reindex");
     expect(html).toContain("Xem file chưa ghép TMDB");
     expect(html).not.toContain(`value="${env.REINDEX_SECRET}"`);
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(script).toBeTruthy();
+    expect(() => new Function(script!)).not.toThrow();
   });
 
   it("reports unmatched files with a filename repair suggestion", async () => {

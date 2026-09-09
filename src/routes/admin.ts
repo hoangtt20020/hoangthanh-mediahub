@@ -109,10 +109,10 @@ const ADMIN_HTML = `<!doctype html>
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Không đọc được danh sách unmatched');
       const lines = payload.items.map((item, index) =>
-        (index + 1) + '. ' + item.fileName + '\n   Loại: ' + item.category + '\n   Lý do: ' + item.reason + '\n   Gợi ý: ' + item.suggestion
+        (index + 1) + '. ' + item.fileName + '\\n   Loại: ' + item.category + '\\n   Lý do: ' + item.reason + '\\n   Gợi ý: ' + item.suggestion
       );
       result.textContent = 'Tổng file chưa ghép TMDB: ' + payload.total +
-        '\nHiển thị: ' + payload.returned + '\n\n' + (lines.join('\n\n') || 'Không còn file unmatched.');
+        '\\nHiển thị: ' + payload.returned + '\\n\\n' + (lines.join('\\n\\n') || 'Không còn file unmatched.');
     }
     load.addEventListener('click', async () => {
       setBusy(true); result.textContent = 'Đang tải danh sách...';
