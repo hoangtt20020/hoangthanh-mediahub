@@ -304,6 +304,23 @@ describe("HoangThanh MediaHub", () => {
     expect(await response.json()).toMatchObject({ metas: [{ id: "tt1234567", type: "movie" }] });
   });
 
+  it("uses Stremio's 100-item catalog pages", async () => {
+    const entries = Array.from({ length: 101 }, (_, index) => ({
+      imdbId: `tt${String(index + 1).padStart(7, "0")}`,
+      title: `Phim ${index + 1}`,
+      poster: null,
+      year: 2026,
+    }));
+    kv.values.set("catalog:index", JSON.stringify(entries));
+
+    const firstPage = await app.request("/catalog/movie/hoangthanh-mediahub.json", undefined, env);
+    const secondPage = await app.request("/catalog/movie/hoangthanh-mediahub.json?skip=100", undefined, env);
+    const firstPayload = await firstPage.json() as { metas: unknown[] };
+    const secondPayload = await secondPage.json() as { metas: unknown[] };
+    expect(firstPayload.metas).toHaveLength(100);
+    expect(secondPayload.metas).toHaveLength(1);
+  });
+
   it("returns one series catalog item and its episode metadata", async () => {
     const catalogResponse = await app.request("/catalog/series/hoangthanh-mediahub-series.json", undefined, env);
     expect(await catalogResponse.json()).toMatchObject({ metas: [{ id: "tt0088509", type: "series", name: "Dragon Ball" }] });

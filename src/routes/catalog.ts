@@ -2,7 +2,9 @@ import type { Context } from "hono";
 import type { Bindings } from "../lib/types";
 import { getCatalog, getSeriesCatalog } from "../services/cache";
 
-const PAGE_SIZE = 50;
+// Stremio clients use 100 as the standard catalog page size and stop
+// requesting more pages when a response contains fewer than 100 items.
+const PAGE_SIZE = 100;
 
 async function catalogResponse(
   c: Context<{ Bindings: Bindings }>,
