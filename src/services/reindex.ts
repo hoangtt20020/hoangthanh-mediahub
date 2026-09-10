@@ -343,6 +343,20 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   const activeSeriesIds = new Set(
     Object.entries(driveIndex).filter(([fileId, entry]) => currentIds.has(fileId) && entry.mediaType === "series" && entry.imdbId).map(([, entry]) => entry.imdbId!),
   );
+  if (failedRoots.length === 0 && failed === 0 && processed === tasks.length) {
+    const activeMovieIds = new Set(
+      Object.entries(driveIndex)
+        .filter(([fileId, entry]) => currentIds.has(fileId) && entry.mediaType === "movie" && entry.imdbId)
+        .map(([, entry]) => entry.imdbId!),
+    );
+    for (const [imdbId] of catalogById) {
+      if (activeMovieIds.has(imdbId)) continue;
+      catalogById.delete(imdbId);
+      await deleteMovie(env.MEDIAHUB_KV, imdbId);
+      catalogChanged = true;
+      log("info", "reindex_orphan_movie_removed", { imdbId });
+    }
+  }
   if (failedRoots.length === 0) {
     for (const oldId of oldSeriesIds) {
       if (activeSeriesIds.has(oldId)) continue;

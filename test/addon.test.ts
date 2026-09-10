@@ -377,6 +377,25 @@ describe("HoangThanh MediaHub", () => {
     fetchMock.mockRestore();
   });
 
+  it("removes orphaned movie catalog records after a complete Drive scan", async () => {
+    kv.values.set("drive:index", JSON.stringify({}));
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/drive/v3/files?")) return Response.json({ files: [] });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const response = await app.request("/reindex", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+    }, env);
+    expect(response.status).toBe(200);
+    expect(await kv.get("movie:tt1234567")).toBeNull();
+    expect(await kv.get("catalog:index", "json")).toEqual([]);
+    fetchMock.mockRestore();
+  });
+
   it("returns one series catalog item and its episode metadata", async () => {
     const catalogResponse = await app.request("/catalog/series/hoangthanh-mediahub-series.json", undefined, env);
     expect(await catalogResponse.json()).toMatchObject({ metas: [{ id: "tt0088509", type: "series", name: "Dragon Ball" }] });
