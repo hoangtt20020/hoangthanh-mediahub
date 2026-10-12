@@ -19,6 +19,8 @@ app.get("/admin", adminPage);
 app.get("/manifest.json", manifest);
   app.get("/catalog/movie/hoangthanh-mediahub.json", movieCatalog);
   app.get("/catalog/series/hoangthanh-mediahub-series.json", seriesCatalog);
+  app.get("/catalog/movie/hoangthanh-mediahub/:extra", movieCatalog);
+  app.get("/catalog/series/hoangthanh-mediahub-series/:extra", seriesCatalog);
   app.get("/meta/movie/:imdbId", movieMeta);
   app.get("/meta/series/:imdbId", seriesMeta);
   app.get("/stream/movie/:imdbId", movieStream);

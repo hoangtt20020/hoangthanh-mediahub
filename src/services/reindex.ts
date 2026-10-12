@@ -371,6 +371,22 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   if (seriesCatalogChanged || oldSeriesCatalog.length === 0) await putSeriesCatalog(env.MEDIAHUB_KV, [...seriesCatalogById.values()].sort((a, b) => a.title.localeCompare(b.title)));
 
   const remaining = tasks.length - processed + failed;
+  // Totals describe the current scan, not just files handled in this run.
+  // Multiple files sharing an IMDb ID count separately here but once in catalog.
+  let matchedFilesTotal = 0;
+  let unmatchedFilesTotal = 0;
+  let unprocessedFilesTotal = 0;
+  for (const file of files) {
+    const entry = driveIndex[file.id];
+    if (!entry || entry.modifiedTime !== file.modifiedTime || entry.fileName !== file.name ||
+      entry.parserVersion !== PARSER_VERSION) {
+      unprocessedFilesTotal += 1;
+    } else if (entry.imdbId === null) {
+      unmatchedFilesTotal += 1;
+    } else {
+      matchedFilesTotal += 1;
+    }
+  }
   const result: ReindexResult = {
     scanned: files.length,
     changed: tasks.length,
@@ -387,6 +403,11 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
     rootsConfigured: folderIds.length,
     rootsScanned: folderIds.length - failedRoots.length,
     rootsFailed: failedRoots.length,
+    catalogMoviesTotal: catalogById.size,
+    catalogSeriesTotal: seriesCatalogById.size,
+    matchedFilesTotal,
+    unmatchedFilesTotal,
+    unprocessedFilesTotal,
   };
   log("info", "reindex_complete", { ...result });
   return result;

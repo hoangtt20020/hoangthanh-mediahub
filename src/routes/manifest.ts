@@ -4,7 +4,7 @@ import type { Bindings } from "../lib/types";
 export function manifest(c: Context<{ Bindings: Bindings }>): Response {
   return c.json({
     id: "com.hoangthanh.mediahub",
-    version: "1.1.0",
+    version: "1.1.1",
     name: "HoangThanh MediaHub",
     description: "Thư viện phim cá nhân từ Google Drive",
     resources: ["catalog", "meta", "stream"],

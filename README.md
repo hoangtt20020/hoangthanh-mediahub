@@ -139,6 +139,24 @@ Các secret runtime của addon (`TMDB_API_KEY`, Google Service Account và `REI
 
 ## Endpoint
 
+Stremio gửi phân trang và tìm kiếm trong đường dẫn theo giao thức addon:
+`/catalog/movie/hoangthanh-mediahub/skip=100.json` hoặc
+`/catalog/movie/hoangthanh-mediahub/search=Big%20Hero&skip=0.json`.
+Worker hỗ trợ cách này cho cả movie và series, cùng URL query cũ bên dưới.
+Mỗi trang có tối đa 100 mục; ở màn hình Khám phá (Discover), chọn catalog
+MediaHub và cuộn tiếp để tải trang sau. Hàng gợi ý trên trang chủ có thể chỉ
+hiển thị một phần catalog tùy ứng dụng Stremio; addon không điều khiển giao diện đó.
+
+`complete: true` trong Reindex nghĩa là lượt xử lý không còn công việc chờ hoặc
+lỗi, không đảm bảo tất cả file đã ghép được TMDB. `indexed`, `unmatched`,
+`moviesIndexed`, `seriesIndexed` và `episodesIndexed` chỉ là số liệu của lượt này.
+Các trường `catalogMoviesTotal` và `catalogSeriesTotal` cho biết tổng số mục
+trong catalog. `matchedFilesTotal`, `unmatchedFilesTotal`, `unprocessedFilesTotal`
+phân loại toàn bộ file video của lần quét; tổng ba trường bằng `scanned`.
+File trùng IMDb và các tập trong cùng bộ không tạo thêm thẻ catalog.
+Nếu thư mục quét lỗi, các tổng file chỉ tính phần quét được, còn catalog có thể
+giữ dữ liệu cũ để tránh xóa nhầm. Dùng nút **Xem file chưa ghép TMDB** để sửa tên.
+
 - `GET /manifest.json`
 - `GET /catalog/movie/hoangthanh-mediahub.json?skip=0&search=...`
 - `GET /catalog/series/hoangthanh-mediahub-series.json?skip=0&search=...`

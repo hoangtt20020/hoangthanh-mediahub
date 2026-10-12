@@ -140,4 +140,9 @@ export interface ReindexResult {
   rootsConfigured: number;
   rootsScanned: number;
   rootsFailed: number;
+  catalogMoviesTotal: number;
+  catalogSeriesTotal: number;
+  matchedFilesTotal: number;
+  unmatchedFilesTotal: number;
+  unprocessedFilesTotal: number;
 }

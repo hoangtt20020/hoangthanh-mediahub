@@ -10,12 +10,25 @@ async function catalogResponse(
   c: Context<{ Bindings: Bindings }>,
   type: "movie" | "series",
 ): Promise<Response> {
+  // Read the raw URL segment: Hono's param() decodes percent escapes, which
+  // would turn an encoded '&' in a search title into an argument separator.
+  const url = new URL(c.req.url);
+  const pathExtra = c.req.param("extra") === undefined
+    ? null
+    : url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+  if (pathExtra !== null && !pathExtra.endsWith(".json")) {
+    return c.json({ error: "Not found" }, 404);
+  }
+  const extras = new URLSearchParams(pathExtra?.slice(0, -5) ?? "");
+  const search = (extras.get("search") ?? c.req.query("search") ?? "").trim().toLocaleLowerCase("vi");
+  const skipValue = extras.get("skip") ?? c.req.query("skip") ?? "0";
+  const skip = Number(skipValue);
+  if (!/^\d+$/.test(skipValue) || !Number.isSafeInteger(skip)) {
+    return c.json({ error: "skip must be a non-negative integer" }, 400);
+  }
   const entries = type === "movie"
     ? await getCatalog(c.env.MEDIAHUB_KV)
     : await getSeriesCatalog(c.env.MEDIAHUB_KV);
-  const search = (c.req.query("search") ?? "").trim().toLocaleLowerCase("vi");
-  const requestedSkip = Number.parseInt(c.req.query("skip") ?? "0", 10);
-  const skip = Number.isFinite(requestedSkip) && requestedSkip > 0 ? requestedSkip : 0;
   const filtered = search
     ? entries.filter((entry) => entry.title.toLocaleLowerCase("vi").includes(search))
     : entries;
@@ -26,6 +39,7 @@ async function catalogResponse(
     poster: entry.poster ?? undefined,
     releaseInfo: entry.year ? String(entry.year) : undefined,
   }));
+  c.header("Cache-Control", "no-cache");
   return c.json({ metas });
 }
 

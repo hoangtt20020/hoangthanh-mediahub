@@ -321,6 +321,54 @@ describe("HoangThanh MediaHub", () => {
     expect(secondPayload.metas).toHaveLength(1);
   });
 
+  it.each([
+    ["movie", "hoangthanh-mediahub", "catalog:index"],
+    ["series", "hoangthanh-mediahub-series", "catalog:series:index"],
+  ])("loads all %s pages through Stremio extra-argument paths", async (type, catalogId, key) => {
+    const entries = Array.from({ length: 246 }, (_, index) => ({
+      imdbId: `tt${String(index + 1).padStart(7, "0")}`,
+      title: `Phim ${index + 1}`,
+      poster: null,
+      year: 2026,
+    }));
+    kv.values.set(key, JSON.stringify(entries));
+    const pages: string[] = [];
+    for (const skip of [0, 100, 200, 300]) {
+      const response = await app.request(`/catalog/${type}/${catalogId}/skip=${skip}.json`, undefined, env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      const payload = await response.json() as { metas: { id: string; type: string }[] };
+      expect(payload.metas).toHaveLength(Math.min(100, Math.max(0, entries.length - skip)));
+      pages.push(...payload.metas.map((entry) => entry.id));
+    }
+    expect(pages).toEqual(entries.map((entry) => entry.imdbId));
+    expect(new Set(pages).size).toBe(246);
+  });
+
+  it("decodes Stremio path search once and paginates the filtered catalog", async () => {
+    const entries = Array.from({ length: 101 }, (_, index) => ({
+      imdbId: `tt${String(index + 1).padStart(7, "0")}`,
+      title: `Phim Việt & 100% + / # ${index}`,
+      poster: null,
+      year: 2026,
+    }));
+    kv.values.set("catalog:index", JSON.stringify([...entries, { ...entries[0], imdbId: "tt9999999", title: "Khác" }]));
+    const search = encodeURIComponent("Phim Việt & 100% + / #");
+    const response = await app.request(`/catalog/movie/hoangthanh-mediahub/search=${search}&skip=100.json`, undefined, env);
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { metas: { id: string }[] };
+    expect(payload.metas.map((entry) => entry.id)).toEqual([entries[100]!.imdbId]);
+  });
+
+  it.each(["-1", "100junk", "1.5", "9007199254740992"])("rejects an invalid Stremio offset %s", async (skip) => {
+    const response = await app.request(`/catalog/movie/hoangthanh-mediahub/skip=${skip}.json`, undefined, env);
+    expect(response.status).toBe(400);
+  });
+
+  it("does not accept a catalog extra path without the JSON suffix", async () => {
+    expect((await app.request("/catalog/movie/hoangthanh-mediahub/skip=100", undefined, env)).status).toBe(404);
+  });
+
   it("removes the old movie record when a file is renamed to a different IMDb ID", async () => {
     const fileId = "renamed-movie-file";
     kv.values.set("drive:index", JSON.stringify({
@@ -394,6 +442,43 @@ describe("HoangThanh MediaHub", () => {
     expect(await kv.get("movie:tt1234567")).toBeNull();
     expect(await kv.get("catalog:index", "json")).toEqual([]);
     fetchMock.mockRestore();
+  });
+
+  it("distinguishes a completed scan from a fully matched library", async () => {
+    const files = ["matched", "duplicate", "unmatched"].map((id) => ({
+      id,
+      name: id === "unmatched" ? "Unknown (2025).mkv" : "tt1234567 - Phim Thu Nghiem (2025).mkv",
+      mimeType: "video/x-matroska",
+      modifiedTime: movie.modifiedTime,
+    }));
+    kv.values.set("drive:index", JSON.stringify(Object.fromEntries(files.map((file) => [file.id, {
+      modifiedTime: file.modifiedTime,
+      imdbId: file.id === "unmatched" ? null : movie.imdbId,
+      parserVersion: 3,
+      fileName: file.name,
+      mediaType: file.id === "unmatched" ? undefined : "movie",
+    }]))));
+    kv.values.set("catalog:series:index", "[]");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/drive/v3/files?")) return Response.json({ files });
+      if (url.includes("/search/movie?")) return Response.json({ results: [] });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    try {
+      const response = await app.request("/reindex", {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.REINDEX_SECRET}` },
+      }, env);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        scanned: 3, complete: true, indexed: 0, unmatched: 1,
+        catalogMoviesTotal: 1, catalogSeriesTotal: 0,
+        matchedFilesTotal: 2, unmatchedFilesTotal: 1, unprocessedFilesTotal: 0,
+      });
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it("returns one series catalog item and its episode metadata", async () => {

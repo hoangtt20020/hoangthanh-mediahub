@@ -99,8 +99,13 @@ const ADMIN_HTML = `<!doctype html>
     async function reindex() {
       const response = await fetch('/reindex', { method: 'POST', headers: authHeaders() });
       const payload = await response.json();
+      const totals = 'Catalog: ' + payload.catalogMoviesTotal + ' phim lẻ, ' + payload.catalogSeriesTotal + ' bộ phim.' +
+        '\\nFile đã ghép: ' + payload.matchedFilesTotal + '; chưa ghép TMDB: ' + payload.unmatchedFilesTotal +
+        '; chưa xử lý: ' + payload.unprocessedFilesTotal + '.\\n';
       result.textContent = response.ok
-        ? (payload.complete ? 'Hoàn tất:\\n' : 'Đã xử lý một phần, hãy bấm lại nếu còn chờ:\\n') + JSON.stringify(payload, null, 2)
+        ? (payload.complete ? 'Đã xử lý xong lượt quét.\\n' : 'Đã xử lý một phần, hãy bấm lại nếu còn chờ.\\n') + totals +
+          (payload.unmatchedFilesTotal > 0 ? 'Bấm "Xem file chưa ghép TMDB" để xem tên file và cách sửa.\\n' : '') +
+          JSON.stringify(payload, null, 2)
         : 'Lỗi ' + response.status + ': ' + (payload.error || 'Không thể reindex');
     }
     async function loadUnmatched() {
