@@ -164,6 +164,44 @@ describe("FrameXTV addon", () => {
     expect(await response.json()).toMatchObject({ streams: [{ name: "FrameXTV · titan", url: "https://cdn.example.com/movie.mp4" }] });
   });
 
+  it.each([
+    { path: "/stream/movie/framex:movie:157336.json", type: "movie", id: "157336", season: null, episode: null },
+    { path: "/stream/series/framex:series:1399:2:3.json", type: "tv", id: "1399", season: "2", episode: "3" },
+  ])("includes Valkyrie Auto and 4K without relabeling or losing episode parameters: $type", async (sample) => {
+    const providers = new Set<string>();
+    mockApi((url) => {
+      const provider = url.searchParams.get("provider")!;
+      providers.add(provider);
+      if (provider !== "valkyrie") return { success: false, sources: [] };
+      for (const key of ["type", "id", "season", "episode"] as const) expect(url.searchParams.get(key)).toBe(sample[key]);
+      return { success: true, sources: [
+        { url: "https://cdn.example.com/master.m3u8", type: "hls", quality: "Auto", server: "Valkyrie (Miami Master 4K)" },
+        { url: "https://cdn.example.com/4k.m3u8", type: "hls", quality: "4K", server: "Valkyrie (Miami 4K)" },
+        { url: "https://cdn.example.com/1080.m3u8", type: "hls", quality: "1080p", server: "Valkyrie (Miami 1080p)" },
+      ], subtitles: [{ url: "https://subs.example.com/vi.vtt", lang: "vi" }] };
+    });
+    const response = await app.request(sample.path);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const payload = await response.json() as { streams: { title: string; name: string; behaviorHints: unknown }[] };
+    expect(providers).toEqual(new Set(["giant", "titan", "valkyrie"]));
+    expect(payload.streams).toHaveLength(3);
+    expect(payload.streams.map((stream) => stream.title)).toEqual([
+      "Valkyrie (Miami Master 4K)\nAuto", "Valkyrie (Miami 4K)\n4K", "Valkyrie (Miami 1080p)\n1080p",
+    ]);
+    expect(payload.streams[1]).toMatchObject({ name: "FrameXTV · valkyrie", subtitles: [{ lang: "vie" }],
+      behaviorHints: { notWebReady: true, bingeGroup: "framextv-valkyrie-4K" } });
+  });
+
+  it("keeps Giant and Titan sources if Valkyrie fails", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const provider = new URL(String(input)).searchParams.get("provider");
+      if (provider === "valkyrie") throw new Error("offline");
+      return Response.json({ success: true, sources: [{ url: `https://cdn.example.com/${provider}.mp4`, type: "mp4" }] });
+    });
+    const payload = await (await app.request("/stream/movie/framex:movie:550.json")).json() as { streams: { name: string }[] };
+    expect(payload.streams.map((stream) => stream.name)).toEqual(["FrameXTV · giant", "FrameXTV · titan"]);
+  });
+
   it("passes series season and episode without parsing them as movie IDs", async () => {
     mockApi((url) => {
       expect(url.searchParams.get("type")).toBe("tv");

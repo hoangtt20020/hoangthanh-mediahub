@@ -18,6 +18,7 @@ async function check(name, run) {
 await check("manifest", async () => {
   const manifest = await json("/manifest.json");
   assert.equal(manifest.id, "com.hoangthanh.framextv");
+  assert.equal(manifest.version, "1.1.0");
   return { version: manifest.version };
 });
 const first = await json("/catalog/movie/framextv-movies.json");
@@ -107,5 +108,33 @@ await check("hls-video-data", async () => {
     return { playlist: "PASS", mediaBytes: bytes.length, http: segment.status, host: new URL(next).hostname };
   }
   throw new Error("HLS nesting limit exceeded");
+});
+await check("valkyrie-4k", async () => {
+  const { streams } = await json("/stream/movie/framex:movie:157336.json");
+  const valkyrie = streams.filter((stream) => stream.name === "FrameXTV · valkyrie");
+  const automatic = valkyrie.find((stream) => stream.title.endsWith("\nAuto"));
+  const fourK = valkyrie.find((stream) => /\n(?:4k|2160p)$/i.test(stream.title));
+  assert(automatic && fourK, "Interstellar sample has no Valkyrie Auto/4K source");
+  const headers = automatic.behaviorHints?.proxyHeaders?.request || {};
+  const masterResponse = await fetch(automatic.url, { headers, signal: AbortSignal.timeout(20_000) });
+  const master = (await readLimited(masterResponse, 256 * 1024)).toString("utf8");
+  assert(master.startsWith("#EXTM3U"));
+  const resolutions = [...master.matchAll(/RESOLUTION=(\d+)x(\d+)/g)].map((match) => ({ width: Number(match[1]), height: Number(match[2]) }));
+  assert(resolutions.some((resolution) => resolution.height > 1080), "Master has no variant above 1080p");
+  const variantResponse = await fetch(fourK.url, {
+    headers: fourK.behaviorHints?.proxyHeaders?.request || {}, signal: AbortSignal.timeout(20_000),
+  });
+  const variant = (await readLimited(variantResponse, 256 * 1024)).toString("utf8");
+  assert(variant.startsWith("#EXTM3U") && variant.includes("#EXTINF:"), "4K media playlist invalid");
+  const reference = variant.split(/\r?\n/).find((line) => line.trim() && !line.startsWith("#"));
+  assert(reference, "4K playlist has no media segment");
+  const segment = await fetch(new URL(reference.trim(), fourK.url), {
+    headers: { ...fourK.behaviorHints?.proxyHeaders?.request, Range: "bytes=0-1023" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const bytes = await readLimited(segment, 1024);
+  assert.equal(bytes.length, 1024);
+  return { title: "Interstellar", sources: valkyrie.length, resolutions, playlistHttp: variantResponse.status,
+    mediaHttp: segment.status, mediaBytes: bytes.length };
 });
 console.log(JSON.stringify({ base, passed: checks.length, failed: 0 }));

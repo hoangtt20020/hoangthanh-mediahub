@@ -12,7 +12,10 @@ Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
   mà không lặp hoặc bỏ qua phim. Khi cache mất và nhảy thẳng tới trang quá xa,
   addon có thể yêu cầu tải lại từ các trang trước thay vì vượt ngân sách request.
 - Metadata phim bộ theo mùa/tập; tập không lấy được tên dùng nhãn `Tập N`.
-- Nguồn HTTPS từ hai provider Giant và Titan, kèm phụ đề mà API cung cấp.
+- Nguồn HTTPS từ Giant, Titan và Valkyrie, kèm phụ đề mà API cung cấp.
+- Giữ nguyên các lựa chọn chất lượng của nguồn, gồm Auto và 4K nếu phim có sẵn.
+  Auto là chất lượng tự động, không bảo đảm luôn chọn 4K; chọn dòng `4K` riêng
+  nếu muốn yêu cầu bản chất lượng cao. Không tự nâng độ phân giải hoặc gán HDR.
 - Dùng namespace `framex:` để không nhầm mã TMDB thành IMDb hay trộn metadata
   với MediaHub Google Drive. Nguồn này xuất hiện khi mở phim trong catalog FrameXTV;
   phiên bản đầu chưa bổ sung nguồn cho trang phim IMDb từ catalog của addon khác.
@@ -66,7 +69,9 @@ Kết quả kiểm thử live và thông tin deploy: xem `DEPLOYMENT.md`.
 - Stremio: Addons → Install via URL → dán URL manifest.
 - Nuvio: Addons → Add/Install from URL → dán cùng URL manifest.
 - Mở catalog **FrameXTV · Phim lẻ** hoặc **FrameXTV · Phim bộ**, chọn phim/tập,
-  sau đó chọn nguồn Giant hoặc Titan. Nếu một nguồn lỗi, thử nguồn còn lại.
+  sau đó chọn nguồn Giant, Titan hoặc Valkyrie. Nếu một nguồn lỗi, thử nguồn khác.
+  Ví dụ Interstellar có thể có dòng `Valkyrie (Miami 4K)`; không phải phim nào
+  cũng có bản 4K và khả năng phát còn tùy đường truyền, codec/player của thiết bị.
 - Dùng Khám phá/Discover và cuộn tiếp để tải thêm 100 mục; hàng trang chủ có thể
   chỉ hiển thị một phần tùy giao diện ứng dụng.
 
@@ -76,7 +81,7 @@ Kết quả kiểm thử live và thông tin deploy: xem `DEPLOYMENT.md`.
 - `GET /api/search?q=...&type=movie|tv&page=N`
 - `GET /api/details?id=TMDB_ID&type=movie|tv`
 - `GET /api/season?id=TMDB_ID&season=N`
-- `GET /api/stream?id=TMDB_ID&type=movie|tv&provider=giant|titan`
+- `GET /api/stream?id=TMDB_ID&type=movie|tv&provider=giant|titan|valkyrie`
   (thêm `season`, `episode` cho TV)
 
 Backend chính `https://api.framextv.tech`, dự phòng `.xyz` và `.cc`, đúng danh

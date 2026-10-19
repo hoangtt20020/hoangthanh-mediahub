@@ -5,7 +5,7 @@ export const API_ORIGINS = [
   "https://api.framextv.xyz",
   "https://api.framextv.cc",
 ] as const;
-export const PROVIDERS = ["giant", "titan"] as const;
+export const PROVIDERS = ["giant", "titan", "valkyrie"] as const;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 
 export class UpstreamError extends Error {}
