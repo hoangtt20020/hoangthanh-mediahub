@@ -58,7 +58,10 @@ Nếu deploy thủ công, đăng nhập tài khoản cần dùng, chạy `npm ru
 
 ## Cài đặt
 
-Manifest: xem `DEPLOYMENT.md` sau khi deploy thật và kiểm thử.
+Manifest đang chạy:
+https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev/manifest.json
+
+Kết quả kiểm thử live và thông tin deploy: xem `DEPLOYMENT.md`.
 
 - Stremio: Addons → Install via URL → dán URL manifest.
 - Nuvio: Addons → Add/Install from URL → dán cùng URL manifest.
