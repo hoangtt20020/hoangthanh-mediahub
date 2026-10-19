@@ -1,5 +1,41 @@
 # FrameXTV deployment — 19/10/2026
 
+## Bản hiện tại: 1.1.0 — bổ sung Valkyrie
+
+- Source được kiểm thử live: commit `4b0b9d9`.
+- GitHub Actions: https://github.com/hoangtt20020/hoangthanh-mediahub/actions/runs/39211807136
+  (**Success**, FrameXTV run #4; kiểm thử, build và deploy đều thành công).
+- TypeScript + **25/25** kiểm thử pass; đóng gói Worker dry-run pass.
+- Manifest live trả **1.1.0**. Giữ nguyên Giant/Titan, bổ sung Valkyrie cho movie/series;
+  giữ nhãn Auto/4K của nguồn, không tự nâng độ phân giải hay gán HDR.
+- Chạy `node scripts/smoke.mjs https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev`:
+  **12 PASS, 0 FAIL** sau deploy.
+
+| Kiểm tra | Kết quả thực tế bản 1.1.0 |
+|---|---|
+| Manifest | HTTP 200, 1.1.0, CORS đúng |
+| Movie trang đầu / trang 2 | 100 / 100 phim, không trùng |
+| Series catalog | 100 bộ |
+| Search Fight Club | 66 kết quả, có `framex:movie:550` |
+| Metadata movie / series | Fight Club / Game of Thrones đủ 73 tập |
+| Nguồn movie / tập mẫu | 3 / 3 nguồn HTTPS |
+| Phụ đề mẫu | 160 mục |
+| HLS mẫu thông thường | Playlist hợp lệ, HTTP 206, đọc 1024 byte video |
+| Valkyrie — Interstellar (`157336`) | 5 nguồn, gồm Auto và 4K |
+| Master Valkyrie | 2584×1080, **3832×1600**, 852×480, 1724×720 |
+| Bản 4K Valkyrie | Playlist HTTP 200; đoạn video HTTP 206, đọc 1024 byte |
+
+Độ phân giải 3832×1600 là biến thể trên 1080p của phim có khung hình điện ảnh.
+Không đồng nghĩa mọi phim có 4K. Auto có thể tự chọn chất lượng thấp hơn;
+muốn yêu cầu bản cao chọn `FrameXTV · valkyrie` → `Valkyrie (Miami 4K)` khi có.
+Chưa kiểm thử phát hết phim trên TV; các kiểm tra trên xác nhận API, playlist và
+dữ liệu video thật. Chỉ đọc mẫu nhỏ, không tải toàn bộ phim.
+
+URL cài đặt không đổi:
+https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev/manifest.json
+
+## Lịch sử: lần triển khai 1.0.0
+
 - Addon version: **1.0.0**.
 - Worker: https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev
 - Manifest: https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev/manifest.json
@@ -40,7 +76,7 @@ trên TV hoặc từng phiên bản ứng dụng Nuvio/Stremio của người d�
 1. Stremio: **Addons → Install via URL**, dán URL manifest phía trên.
 2. Nuvio có hỗ trợ addon Stremio: **Addons → Add/Install from URL**, dán cùng URL.
 3. Mở catalog **FrameXTV · Phim lẻ** hoặc **FrameXTV · Phim bộ**.
-4. Chọn phim/tập rồi chọn nguồn Giant/Titan. Để duyệt thêm, dùng màn hình
+4. Chọn phim/tập rồi chọn nguồn Giant/Titan/Valkyrie. Để duyệt thêm, dùng màn hình
    **Khám phá/Discover** và cuộn tiếp; hàng trang chủ tùy giao diện có thể ngắn hơn.
 
 Không cần REINDEX_SECRET, tài khoản Google Drive, TMDB API key hay Reindex.
