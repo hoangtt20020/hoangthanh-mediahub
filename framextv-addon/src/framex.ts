@@ -36,7 +36,34 @@ async function boundedJson(response: Response): Promise<unknown> {
 }
 
 export class FramexClient {
+  private requests = 0;
   constructor(private readonly fetcher: typeof fetch = fetch, private readonly cache?: Cache) {}
+
+  async cursor(type: string, search: string, skip: number): Promise<{ page: number; offset: number } | null> {
+    if (!this.cache) return null;
+    try {
+      const hit = await this.cache.match(this.cursorKey(type, search, skip));
+      if (!hit) return null;
+      const value = await boundedJson(hit) as { page?: number; offset?: number };
+      if (Number.isSafeInteger(value.page) && value.page! > 0 && Number.isSafeInteger(value.offset) && value.offset! >= 0) {
+        return { page: value.page!, offset: value.offset! };
+      }
+    } catch { /* A missing cursor can be reconstructed from upstream pages. */ }
+    return null;
+  }
+
+  async saveCursor(type: string, search: string, skip: number, page: number, offset: number): Promise<void> {
+    if (!this.cache) return;
+    try {
+      await this.cache.put(this.cursorKey(type, search, skip), Response.json({ page, offset }, {
+        headers: { "Cache-Control": "public, max-age=300" },
+      }));
+    } catch { /* Browsing remains correct without the cursor cache. */ }
+  }
+
+  private cursorKey(type: string, search: string, skip: number): Request {
+    return new Request(`https://framextv-cache.invalid/cursors/v2/${type}/${skip}?search=${encodeURIComponent(search)}`);
+  }
 
   async get<T extends ApiEnvelope>(
     path: string, params: Record<string, string>, ttl: number, timeoutMs = 12_000,
@@ -51,8 +78,9 @@ export class FramexClient {
     }
     const signal = AbortSignal.timeout(timeoutMs);
     for (const origin of API_ORIGINS) {
-      if (signal.aborted) break;
+      if (signal.aborted || this.requests >= 40) break;
       try {
+        this.requests += 1;
         const response = await this.fetcher.call(globalThis, `${origin}${path}?${query}`, {
           headers: { Accept: "application/json" }, signal, redirect: "manual",
         });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
 import { FramexClient, mediaUrl } from "../src/framex";
 import { parseId } from "../src/identity";
+import { catalog } from "../src/catalog";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -51,6 +52,25 @@ describe("FrameXTV addon", () => {
     expect(payload.metas[99]?.id).toBe("framex:movie:115");
   });
 
+  it("fills 100-item pages when FrameXTV returns short non-final pages without losing films", async () => {
+    const rows = Array.from({ length: 246 }, (_, index) => ({ id: index + 1, title: `Movie ${index + 1}`, type: "movie" }));
+    const upstreamPages = [rows.slice(0, 19), rows.slice(19, 38)];
+    for (let start = 38; start < rows.length; start += 20) upstreamPages.push(rows.slice(start, start + 20));
+    mockApi((url) => {
+      const page = Number(url.searchParams.get("page"));
+      return { success: true, totalPages: upstreamPages.length, results: upstreamPages[page - 1] || [] };
+    });
+    const ids: string[] = [];
+    for (const skip of [0, 100, 200, 300]) {
+      const response = await app.request(`/catalog/movie/framextv-movies/skip=${skip}.json`);
+      expect(response.status).toBe(200);
+      const body = await response.json() as { metas: { id: string }[] };
+      expect(body.metas).toHaveLength(Math.min(100, Math.max(0, rows.length - skip)));
+      ids.push(...body.metas.map((meta) => meta.id));
+    }
+    expect(ids).toEqual(rows.map((row) => `framex:movie:${row.id}`));
+  });
+
   it("decodes search characters once without treating & or + as separators", async () => {
     const spy = mockApi((url) => {
       expect(url.pathname).toBe("/api/search");
@@ -59,7 +79,29 @@ describe("FrameXTV addon", () => {
     });
     const response = await app.request(`/catalog/movie/framextv-movies/search=${encodeURIComponent("Phim Việt & 100% + / #")}&skip=0.json`);
     expect(response.status).toBe(200);
-    expect(spy).toHaveBeenCalledTimes(5);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a cached catalog cursor without replaying the prefix or repeating films", async () => {
+    const storage = new Map<string, Response>();
+    const cache = {
+      match: async (request: Request) => storage.get(request.url)?.clone(),
+      put: async (request: Request, response: Response) => { storage.set(request.url, response.clone()); },
+    } as unknown as Cache;
+    const rows = Array.from({ length: 246 }, (_, index) => ({ id: index + 1, title: `Movie ${index + 1}`, type: "movie" }));
+    const pages = [rows.slice(0, 19), rows.slice(19, 38)];
+    for (let i = 38; i < rows.length; i += 20) pages.push(rows.slice(i, i + 20));
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      return Response.json({ success: true, results: pages[page - 1] || [], totalPages: pages.length });
+    });
+    const first = await catalog(new FramexClient(fetcher, cache), "movie", 0, "");
+    fetcher.mockClear();
+    const next = await catalog(new FramexClient(fetcher, cache), "movie", 100, "");
+    expect(first[99]?.id).toBe("framex:movie:100");
+    expect(next[0]?.id).toBe("framex:movie:101");
+    expect(next[99]?.id).toBe("framex:movie:200");
+    expect(fetcher.mock.calls.every(([input]) => Number(new URL(String(input)).searchParams.get("page")) >= 7)).toBe(true);
   });
 
   it.each(["-1", "1.5", "100x", "9007199254740992"])("rejects invalid skip %s before contacting upstream", async (skip) => {

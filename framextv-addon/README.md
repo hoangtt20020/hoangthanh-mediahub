@@ -8,6 +8,9 @@ Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
 
 - Catalog phim lẻ và phim bộ, tìm kiếm, poster và mô tả.
 - Phân trang chuẩn Stremio: 100 mục/trang, gộp các trang 20 mục từ FrameXTV.
+  Có xử lý trang upstream bị lọc còn 19 mục; cache vị trí tiếp nối để cuộn tiếp
+  mà không lặp hoặc bỏ qua phim. Khi cache mất và nhảy thẳng tới trang quá xa,
+  addon có thể yêu cầu tải lại từ các trang trước thay vì vượt ngân sách request.
 - Metadata phim bộ theo mùa/tập; tập không lấy được tên dùng nhãn `Tập N`.
 - Nguồn HTTPS từ hai provider Giant và Titan, kèm phụ đề mà API cung cấp.
 - Dùng namespace `framex:` để không nhầm mã TMDB thành IMDb hay trộn metadata
