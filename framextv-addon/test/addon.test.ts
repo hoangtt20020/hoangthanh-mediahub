@@ -1,0 +1,176 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { app } from "../src/index";
+import { FramexClient, mediaUrl } from "../src/framex";
+import { parseId } from "../src/identity";
+
+afterEach(() => vi.restoreAllMocks());
+
+function mockApi(handler: (url: URL) => unknown) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+    Response.json(handler(new URL(String(input)))));
+}
+
+describe("FrameXTV addon", () => {
+  it("publishes independent identities for movie and series catalogs", async () => {
+    const response = await app.request("/manifest.json");
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(await response.json()).toMatchObject({ id: "com.hoangthanh.framextv", types: ["movie", "series"],
+      idPrefixes: ["framex:"], resources: ["catalog", "meta", "stream", "subtitles"] });
+  });
+
+  it.each(["movie", "series"])("aggregates full %s pages and never stops at upstream's 20-item page", async (type) => {
+    mockApi((url) => {
+      const page = Number(url.searchParams.get("page"));
+      return { success: true, results: Array.from({ length: Math.max(0, Math.min(20, 146 - (page - 1) * 20)) }, (_, index) => ({
+        id: (page - 1) * 20 + index + 1, title: `Title ${(page - 1) * 20 + index + 1}`,
+        type: type === "series" ? "tv" : "movie",
+      })) };
+    });
+    const catalogId = type === "series" ? "framextv-series" : "framextv-movies";
+    const pages: string[] = [];
+    for (const skip of [0, 100, 200]) {
+      const response = await app.request(`/catalog/${type}/${catalogId}/skip=${skip}.json`);
+      expect(response.status).toBe(200);
+      const payload = await response.json() as { metas: { id: string }[] };
+      expect(payload.metas).toHaveLength(Math.min(100, Math.max(0, 146 - skip)));
+      pages.push(...payload.metas.map((meta) => meta.id));
+    }
+    expect(pages).toHaveLength(146);
+    expect(new Set(pages).size).toBe(146);
+  });
+
+  it("supports offsets not divisible by 20 and the query-string compatibility form", async () => {
+    mockApi((url) => {
+      const page = Number(url.searchParams.get("page"));
+      return { success: true, results: Array.from({ length: 20 }, (_, index) => ({ id: (page - 1) * 20 + index + 1, title: "Movie", type: "movie" })) };
+    });
+    const response = await app.request("/catalog/movie/framextv-movies.json?skip=15");
+    const payload = await response.json() as { metas: { id: string }[] };
+    expect(payload.metas).toHaveLength(100);
+    expect(payload.metas[0]?.id).toBe("framex:movie:16");
+    expect(payload.metas[99]?.id).toBe("framex:movie:115");
+  });
+
+  it("decodes search characters once without treating & or + as separators", async () => {
+    const spy = mockApi((url) => {
+      expect(url.pathname).toBe("/api/search");
+      expect(url.searchParams.get("q")).toBe("Phim Việt & 100% + / #");
+      return { success: true, results: [] };
+    });
+    const response = await app.request(`/catalog/movie/framextv-movies/search=${encodeURIComponent("Phim Việt & 100% + / #")}&skip=0.json`);
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledTimes(5);
+  });
+
+  it.each(["-1", "1.5", "100x", "9007199254740992"])("rejects invalid skip %s before contacting upstream", async (skip) => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    expect((await app.request(`/catalog/movie/framextv-movies/skip=${skip}.json`)).status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a TMDB/IMDb mix-up and mismatched resource types", async () => {
+    expect(parseId("tt1234567")).toBeNull();
+    expect(parseId("framex:movie:550:1:1")).toBeNull();
+    expect((await app.request("/meta/movie/framex:series:550.json")).status).toBe(404);
+    expect(await (await app.request("/stream/movie/tt1234567.json")).json()).toEqual({ streams: [] });
+  });
+
+  it("maps metadata without inventing an IMDb identity", async () => {
+    mockApi(() => ({ success: true, id: "550", type: "movie", title: "Fight Club", year: "1999",
+      overview: "Description", genres: ["Drama"], runtime: 139, cast: [{ name: "Edward Norton" }] }));
+    const response = await app.request("/meta/movie/framex:movie:550.json");
+    expect(await response.json()).toMatchObject({ meta: { id: "framex:movie:550", name: "Fight Club",
+      releaseInfo: "1999", runtime: "139 min", cast: ["Edward Norton"] } });
+  });
+
+  it("lists every series season even when a season metadata request fails", async () => {
+    mockApi((url) => url.pathname === "/api/details" ? {
+      success: true, id: "1399", type: "tv", title: "Game of Thrones",
+      seasons: [{ number: 0, episode_count: 300 }, { number: 1, episode_count: 2 }, { number: 2, episode_count: 2 }],
+    } : url.searchParams.get("season") === "1" ? { success: true, episodes: [
+      { number: 1, name: "Winter Is Coming", air_date: "2011-04-17" }, { number: 2, name: "The Kingsroad" },
+    ] } : { success: false });
+    const response = await app.request("/meta/series/framex:series:1399.json");
+    const payload = await response.json() as { meta: { videos: { id: string; title: string; season: number }[] } };
+    expect(payload.meta.videos).toHaveLength(4);
+    expect(payload.meta.videos[0]).toMatchObject({ id: "framex:series:1399:1:1", title: "Winter Is Coming" });
+    expect(payload.meta.videos[3]).toMatchObject({ id: "framex:series:1399:2:2", title: "Tập 2" });
+  });
+
+  it("returns native HTTPS streams and only the playback headers needed by the player", async () => {
+    mockApi((url) => url.searchParams.get("provider") === "giant" ? { success: true,
+      sources: [{ url: "https://cdn.example.com/index.m3u8", type: "hls", quality: "1080p", headers: {
+        Referer: "https://framextv.xyz/", Authorization: "must-not-be-forwarded", Cookie: "must-not-be-forwarded",
+      } }], subtitles: [{ url: "https://subs.example.com/vi.vtt", lang: "vi" }],
+    } : { success: false, sources: [] });
+    const response = await app.request("/stream/movie/framex:movie:550.json");
+    const payload = await response.json() as { streams: { url: string; behaviorHints: unknown; subtitles: unknown[] }[] };
+    expect(payload.streams).toHaveLength(1);
+    expect(payload.streams[0]).toMatchObject({ url: "https://cdn.example.com/index.m3u8",
+      behaviorHints: { notWebReady: true, proxyHeaders: { request: { Referer: "https://framextv.xyz/" } } },
+      subtitles: [{ lang: "vie" }],
+    });
+    expect(JSON.stringify(payload)).not.toContain("must-not-be-forwarded");
+  });
+
+  it("preserves a working provider when the other provider is down", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (new URL(String(input)).searchParams.get("provider") === "giant") throw new Error("offline");
+      return Response.json({ success: true, sources: [{ url: "https://cdn.example.com/movie.mp4", type: "mp4" }] });
+    });
+    const response = await app.request("/stream/movie/framex:movie:550.json");
+    expect(await response.json()).toMatchObject({ streams: [{ name: "FrameXTV · titan", url: "https://cdn.example.com/movie.mp4" }] });
+  });
+
+  it("passes series season and episode without parsing them as movie IDs", async () => {
+    mockApi((url) => {
+      expect(url.searchParams.get("type")).toBe("tv");
+      expect(url.searchParams.get("id")).toBe("1399");
+      expect(url.searchParams.get("season")).toBe("2");
+      expect(url.searchParams.get("episode")).toBe("3");
+      return { success: false, sources: [] };
+    });
+    expect(await (await app.request("/stream/series/framex:series:1399:2:3.json")).json()).toEqual({ streams: [] });
+  });
+
+  it("does not cache a provider reporting no playable source", async () => {
+    const put = vi.fn();
+    const cache = { match: vi.fn(async () => undefined), put } as unknown as Cache;
+    const fetcher = vi.fn(async () => Response.json({ success: false, sources: [] }));
+    const client = new FramexClient(fetcher, cache);
+    expect(await client.get("/api/stream", {}, 30)).toMatchObject({ success: false });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("fails over on server errors but does not evade a denied request", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response("error", { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ success: true }));
+    expect(await new FramexClient(fetcher).get("/api/details", {}, 0)).toMatchObject({ success: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const denied = vi.fn(async () => new Response("denied", { status: 403 }));
+    await expect(new FramexClient(denied).get("/api/details", {}, 0)).rejects.toThrow("denied access");
+    expect(denied).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes the runtime fetch function with its global receiver", async () => {
+    const fetcher = vi.fn(function (this: unknown, _input: RequestInfo | URL, init?: RequestInit) {
+      if (this !== globalThis) throw new Error("Illegal invocation");
+      expect(init?.redirect).toBe("manual");
+      return Promise.resolve(Response.json({ success: true }));
+    });
+    await expect(new FramexClient(fetcher).get("/api/details", {}, 0)).resolves.toMatchObject({ success: true });
+  });
+
+  it("does not label a failed catalog as an empty end page", async () => {
+    mockApi(() => ({ success: false, error: "upstream down" }));
+    expect((await app.request("/catalog/movie/framextv-movies/skip=100.json")).status).toBe(503);
+  });
+
+  it("filters unsupported or local playback URL schemes", () => {
+    for (const url of ["javascript:alert(1)", "http://cdn.example.com/a", "https://127.0.0.1/a", "https://localhost/a", "https://user:pass@host.example/a"]) {
+      expect(mediaUrl(url)).toBeUndefined();
+    }
+    expect(mediaUrl("/api/proxy?url=x")).toBe("https://api.framextv.tech/api/proxy?url=x");
+  });
+});

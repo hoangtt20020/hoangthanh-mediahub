@@ -3,8 +3,10 @@ name: Check and deploy Worker
 on:
   push:
     branches: [main]
+    paths-ignore: ["framextv-addon/**", ".github/workflows/framextv.yml"]
   pull_request:
     branches: [main]
+    paths-ignore: ["framextv-addon/**", ".github/workflows/framextv.yml"]
 
 permissions:
   contents: read

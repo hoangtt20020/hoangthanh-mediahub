@@ -1,0 +1,36 @@
+name: Check and deploy FrameXTV addon
+on:
+  push:
+    branches: [main]
+    paths: ["framextv-addon/**", ".github/workflows/framextv.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["framextv-addon/**", ".github/workflows/framextv.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: framextv-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: framextv-addon
+jobs:
+  check-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: framextv-addon/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - name: Deploy FrameXTV Worker
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
