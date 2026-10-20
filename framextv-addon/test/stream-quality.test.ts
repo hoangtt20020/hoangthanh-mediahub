@@ -63,6 +63,22 @@ describe("browser headers and quality extraction", () => {
     expect(result[0]?.title).toBe("titan\n1080p");
   });
 
+  it("does not hide data.sources 4K behind an empty top-level sources array", async () => {
+    const result = await streams("titan", { success: true, sources: [], data: {
+      sources: [{ url: "https://cdn.example.com/4k.mp4", quality: "2160p" }],
+    } });
+    expect(result[0]?.title).toBe("titan\n2160p");
+  });
+
+  it("keeps the higher-quality metadata when duplicate URLs are labeled 1080p and 4K", async () => {
+    const result = await streams("titan", { success: true, sources: [
+      { url: "https://cdn.example.com/adaptive.mp4", quality: "1080p" },
+      { url: "https://cdn.example.com/adaptive.mp4", quality: "4K" },
+    ] });
+    expect(result).toHaveLength(1);
+    expect(result[0]?.title).toBe("titan\n4K");
+  });
+
   it.each([
     { quality: "4K / Auto", expected: "4K / Auto" },
     { quality: "2160p", expected: "2160p" },

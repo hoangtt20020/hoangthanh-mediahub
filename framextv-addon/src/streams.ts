@@ -57,16 +57,18 @@ export async function streamResults(client: FramexClient, identity: Identity): P
     });
     return { streams, subtitles: subs };
   }));
-  const seen = new Set<string>();
-  const streams: Stream[] = [];
+  const byUrl = new Map<string, Stream>();
   const subs = new Map<string, Subtitle>();
   for (const result of results) {
     if (result.status !== "fulfilled") continue;
     for (const stream of result.value.streams) {
-      if (!seen.has(stream.url)) { seen.add(stream.url); streams.push(stream); }
+      const previous = byUrl.get(stream.url);
+      if (!previous || qualityRank(stream.title.split("\n").at(-1) || "") > qualityRank(previous.title.split("\n").at(-1) || "")) {
+        byUrl.set(stream.url, stream);
+      }
     }
     for (const sub of result.value.subtitles) subs.set(sub.url, sub);
   }
-  streams.sort((left, right) => qualityRank(right.title.split("\n").at(-1) || "") - qualityRank(left.title.split("\n").at(-1) || ""));
+  const streams = [...byUrl.values()].sort((left, right) => qualityRank(right.title.split("\n").at(-1) || "") - qualityRank(left.title.split("\n").at(-1) || ""));
   return { streams, subtitles: [...subs.values()] };
 }

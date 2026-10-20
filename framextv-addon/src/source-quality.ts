@@ -35,8 +35,9 @@ export function normalizeStreams(value: unknown): ApiStreams | null {
   const root = object(value);
   const data = object(root.data);
   if (root.success === false || data.success === false) return { success: false, sources: [], subtitles: [] };
-  const container = Array.isArray(value) ? value : root.sources ?? root.streams ?? data.sources ?? data.streams ?? root.data;
-  if (!Array.isArray(container) && !Object.keys(object(container)).length) {
+  const containers = Array.isArray(value) ? [value] : [root.sources, root.streams, data.sources, data.streams,
+    Array.isArray(root.data) || typeof data.url === "string" || typeof data.file === "string" ? root.data : undefined];
+  if (!containers.some((container) => Array.isArray(container) || Object.keys(object(container)).length)) {
     return root.success === true ? { success: true, sources: [], subtitles: [] } : null;
   }
   const sources: ApiSource[] = [];
@@ -75,9 +76,11 @@ export function normalizeStreams(value: unknown): ApiStreams | null {
       if (qualityRank(name)) visit(child, { ...resolved, quality: label(name) }, depth + 1);
     }
   }
-  visit(container, { quality: quality(data, quality(root, "Auto")), headers: {
-    ...headers(root.headers), ...headers(data.headers),
-  } }, 0);
+  for (const container of containers) if (container !== undefined) {
+    visit(container, { quality: quality(data, quality(root, "Auto")), headers: {
+      ...headers(root.headers), ...headers(data.headers),
+    } }, 0);
+  }
   const rawSubtitles = root.subtitles ?? data.subtitles;
   const subtitles: ApiSubtitle[] = Array.isArray(rawSubtitles) ? rawSubtitles.flatMap((item) => {
     const sub = object(item);
