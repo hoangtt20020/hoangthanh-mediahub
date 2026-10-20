@@ -1,5 +1,44 @@
 # FrameXTV deployment
 
+## 20/10/2026 — 1.3.0: browser headers, parser chất lượng và hợp đồng Stremio
+
+- Source: `71f841d`; GitHub Actions deploy thành công:
+  https://github.com/hoangtt20020/hoangthanh-mediahub/actions/runs/39384571623
+- TypeScript, **47/47 kiểm thử** và Worker dry-run build: PASS.
+- Đã thêm đúng User-Agent Chrome/118 PC, Referer `https://framextv.cc/`,
+  Origin `https://framextv.cc`, Accept và Accept-Language cho API FrameXTV.
+- Parser đọc mảng nguồn cấp cao nhất/lồng `data`, các biến thể chất lượng và
+  metadata độ phân giải. Không để sources rỗng che data.sources. URL trùng giữ
+  nhãn chất lượng cao hơn. Titan ưu tiên 4K/2160p, vẫn có 1080p dự phòng.
+- Giant không hardcode 1080p; metadata 4K/2160p được giữ, Auto + resolution 2160p
+  hiển thị đúng. Không suy diễn 4K từ tên máy chủ hay chỉ từ URL.
+- Stream trả HTTPS URL, name, title/description và behaviorHints theo Stremio;
+  không chuyển header xác thực/Cookie. Không thêm máy tính/NAS hay nền tảng mới.
+
+### Kết quả live thực tế, không đồng nghĩa nguồn 4K đã hoạt động
+
+Chạy `node scripts/check-stream-contract.mjs https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev`:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Manifest | PASS, version 1.3.0 |
+| Spider-Man: Brand New Day (`969681`) | PASS hợp đồng stream; 3 nguồn; `upstreamHas4K: false` |
+| Interstellar (`157336`) | PASS hợp đồng stream; 3 nguồn; `upstreamHas4K: false` |
+| Game of Thrones S01E01 (`1399:1:1`) | PASS hợp đồng stream; 3 nguồn; `upstreamHas4K: false` |
+
+Cả ba mẫu: Giant `1080p / Auto` (2 nguồn), Titan `1080p` (1 nguồn).
+So sánh API thật của Spider-Man trước/sau thêm đúng bộ browser header: HTTP 200,
+nhãn và số nguồn không đổi. Payload thật chỉ có mảng sources đơn giản, không thấy
+URL 4K bị giấu trong data/variants. Những ca JSON lồng nhau trong unit tests là
+fixture phòng hồi quy, không phải chứng cứ chúng là nguyên nhân của phim này.
+Đọc giới hạn hai playlist Giant của Spider-Man: cả hai hợp lệ HTTP 200; một là
+media playlist không ghi resolution, master còn lại ghi 1920×1080/1280×720/640×360,
+không có 2160p trong master đã kiểm tra.
+
+Kết luận: đã triển khai bốn thay đổi source code được yêu cầu. Chưa có bằng chứng
+header khắc phục được việc thiếu nguồn 4K; không báo toàn bộ smoke/4K E2E đã PASS.
+Không nâng nhãn 1080p thành 4K khi upstream không cung cấp dữ liệu xác nhận.
+
 ## 20/10/2026 — 1.2.0 đang khắc phục, CHƯA đạt kiểm thử 2160p trên Cloudflare
 
 - Đã deploy adapter nguồn web Valkyrie, ưu tiên trước backend; source `7125907`.
