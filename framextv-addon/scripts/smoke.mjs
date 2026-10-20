@@ -18,7 +18,7 @@ async function check(name, run) {
 await check("manifest", async () => {
   const manifest = await json("/manifest.json");
   assert.equal(manifest.id, "com.hoangthanh.framextv");
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.2.0");
   return { version: manifest.version };
 });
 const first = await json("/catalog/movie/framextv-movies.json");
@@ -109,12 +109,12 @@ await check("hls-video-data", async () => {
   }
   throw new Error("HLS nesting limit exceeded");
 });
-await check("valkyrie-4k", async () => {
-  const { streams } = await json("/stream/movie/framex:movie:157336.json");
+async function highResolutionSample(id, title) {
+  const { streams } = await json(`/stream/movie/framex:movie:${id}.json`);
   const valkyrie = streams.filter((stream) => stream.name === "FrameXTV · valkyrie");
   const automatic = valkyrie.find((stream) => stream.title.endsWith("\nAuto"));
   const fourK = valkyrie.find((stream) => /\n(?:4k|2160p)$/i.test(stream.title));
-  assert(automatic && fourK, "Interstellar sample has no Valkyrie Auto/4K source");
+  assert(automatic && fourK, `${title} sample has no Valkyrie Auto/4K source`);
   const headers = automatic.behaviorHints?.proxyHeaders?.request || {};
   const masterResponse = await fetch(automatic.url, { headers, signal: AbortSignal.timeout(20_000) });
   const master = (await readLimited(masterResponse, 256 * 1024)).toString("utf8");
@@ -134,7 +134,9 @@ await check("valkyrie-4k", async () => {
   });
   const bytes = await readLimited(segment, 1024);
   assert.equal(bytes.length, 1024);
-  return { title: "Interstellar", sources: valkyrie.length, resolutions, playlistHttp: variantResponse.status,
+  return { title, sources: valkyrie.length, resolutions, playlistHttp: variantResponse.status,
     mediaHttp: segment.status, mediaBytes: bytes.length };
-});
+}
+await check("valkyrie-4k", () => highResolutionSample("157336", "Interstellar"));
+await check("spider-man-web-2160p-regression", () => highResolutionSample("969681", "Spider-Man: Brand New Day"));
 console.log(JSON.stringify({ base, passed: checks.length, failed: 0 }));

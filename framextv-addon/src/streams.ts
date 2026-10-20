@@ -1,6 +1,14 @@
 import { FramexClient, PROVIDERS, mediaUrl } from "./framex";
 import { apiType, type Identity } from "./identity";
 import type { ApiStreams, ApiSubtitle, Stream, Subtitle } from "./types";
+import { webValkyrie } from "./valkyrie";
+
+function qualityRank(title: string): number {
+  const quality = title.split("\n").at(-1) || "";
+  if (/4k|2160/i.test(quality)) return 2160;
+  if (/1440|2k/i.test(quality)) return 1440;
+  return Number(quality.match(/(1080|720|480|360)/)?.[1] || 0);
+}
 
 function subtitles(items: ApiSubtitle[] = [], provider: string): Subtitle[] {
   const languages: Record<string, string> = { en: "eng", vi: "vie", es: "spa", fr: "fra", de: "deu",
@@ -21,7 +29,18 @@ export async function streamResults(client: FramexClient, identity: Identity): P
     const params: Record<string, string> = { id: identity.tmdb, type: apiType(identity.type), provider };
     if (identity.season !== undefined) params.season = String(identity.season);
     if (identity.episode !== undefined) params.episode = String(identity.episode);
-    const payload = await client.get<ApiStreams>("/api/stream", params, 30, 22_000);
+    const attempts = await Promise.allSettled([
+      client.get<ApiStreams>("/api/stream", params, 30, 22_000),
+      ...(provider === "valkyrie" ? [webValkyrie(client, identity)] : []),
+    ]);
+    const payloads = attempts.flatMap((attempt) => attempt.status === "fulfilled" && attempt.value.success &&
+      Array.isArray(attempt.value.sources) ? [attempt.value] : []);
+    const payload: ApiStreams = { success: payloads.length > 0,
+      sources: payloads.flatMap((value) => value.sources.map((source) => ({ ...source,
+        headers: { ...value.headers, ...source.headers } }))),
+      subtitles: payloads.flatMap((value) => value.subtitles ?? []),
+    };
+    console.log(JSON.stringify({ event: "framex_provider_result", provider, channel: "combined", sources: payload.sources.length }));
     if (!payload.success || !Array.isArray(payload.sources)) return { streams: [], subtitles: [] };
     const subs = subtitles(payload.subtitles, provider);
     const streams = payload.sources.flatMap((source): Stream[] => {
@@ -50,5 +69,6 @@ export async function streamResults(client: FramexClient, identity: Identity): P
     }
     for (const sub of result.value.subtitles) subs.set(sub.url, sub);
   }
+  streams.sort((left, right) => qualityRank(right.title) - qualityRank(left.title));
   return { streams, subtitles: [...subs.values()] };
 }

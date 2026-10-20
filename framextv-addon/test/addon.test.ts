@@ -7,8 +7,10 @@ import { catalog } from "../src/catalog";
 afterEach(() => vi.restoreAllMocks());
 
 function mockApi(handler: (url: URL) => unknown) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-    Response.json(handler(new URL(String(input)))));
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    return Response.json(url.hostname.startsWith("api.framextv.") ? handler(url) : {});
+  });
 }
 
 describe("FrameXTV addon", () => {
@@ -186,9 +188,9 @@ describe("FrameXTV addon", () => {
     expect(providers).toEqual(new Set(["giant", "titan", "valkyrie"]));
     expect(payload.streams).toHaveLength(3);
     expect(payload.streams.map((stream) => stream.title)).toEqual([
-      "Valkyrie (Miami Master 4K)\nAuto", "Valkyrie (Miami 4K)\n4K", "Valkyrie (Miami 1080p)\n1080p",
+      "Valkyrie (Miami 4K)\n4K", "Valkyrie (Miami 1080p)\n1080p", "Valkyrie (Miami Master 4K)\nAuto",
     ]);
-    expect(payload.streams[1]).toMatchObject({ name: "FrameXTV · valkyrie", subtitles: [{ lang: "vie" }],
+    expect(payload.streams[0]).toMatchObject({ name: "FrameXTV · valkyrie", subtitles: [{ lang: "vie" }],
       behaviorHints: { notWebReady: true, bingeGroup: "framextv-valkyrie-4K" } });
   });
 
@@ -200,6 +202,44 @@ describe("FrameXTV addon", () => {
     });
     const payload = await (await app.request("/stream/movie/framex:movie:550.json")).json() as { streams: { name: string }[] };
     expect(payload.streams.map((stream) => stream.name)).toEqual(["FrameXTV · giant", "FrameXTV · titan"]);
+  });
+
+  it.each([
+    { path: "/stream/movie/framex:movie:969681.json", type: "movie", id: "969681", season: null, episode: null },
+    { path: "/stream/series/framex:series:1399:2:3.json", type: "tv", id: "1399", season: "2", episode: "3" },
+  ])("recovers selectable 2160p from the web source API when the backend returns no Valkyrie sources: $type", async (sample) => {
+    const cities = new Set<string>();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname.startsWith("api.framextv.")) return Response.json({ success: false, sources: [] });
+      if (url.pathname === "/seed") return Response.json({ seed: "ephemeral-test-seed" });
+      if (url.hostname === "api.wecollege.net") {
+        cities.add(url.pathname.split("/")[1]!);
+        expect(url.searchParams.get("mediaType")).toBe(sample.type);
+        expect(url.searchParams.get("tmdbId")).toBe(sample.id);
+        expect(url.searchParams.get("seasonId")).toBe(sample.season);
+        expect(url.searchParams.get("episodeId")).toBe(sample.episode);
+        expect(init?.redirect).toBe("manual");
+        return new Response("opaque-source-metadata");
+      }
+      expect(url.href).toBe("https://enc-dec.app/api/dec-videasy");
+      expect(JSON.parse(String(init?.body))).toEqual({ text: "opaque-source-metadata", id: sample.id, seed: "ephemeral-test-seed" });
+      return Response.json({ status: 200, result: { playlist: "https://cdn.example.com/master.m3u8", sources: [
+        { url: "https://cdn.example.com/1080.m3u8", quality: "1080p" },
+        { url: "https://cdn.example.com/2160.m3u8", quality: "2160p" },
+      ], subtitles: [{ url: "https://subs.example.com/vi.vtt", lang: "vi" }] } });
+    });
+    const response = await app.request(sample.path);
+    const payload = await response.json() as { streams: { name: string; title: string; url: string }[] };
+    expect(response.status).toBe(200);
+    expect(cities).toEqual(new Set(["miami", "boise"]));
+    expect(payload.streams[0]?.title).toMatch(/\n2160p$/);
+    expect(payload.streams.some((stream) => stream.title.endsWith("\nAuto"))).toBe(true);
+    expect(payload.streams.every((stream) => stream.name === "FrameXTV · valkyrie")).toBe(true);
+    const proxy = new URL(payload.streams[0]!.url);
+    expect(proxy.origin).toBe("https://frappe.hybrows.workers.dev");
+    expect(proxy.searchParams.get("url")).toBe("https://cdn.example.com/2160.m3u8");
+    expect(JSON.stringify(payload)).not.toContain("ephemeral-test-seed");
   });
 
   it("passes series season and episode without parsing them as movie IDs", async () => {

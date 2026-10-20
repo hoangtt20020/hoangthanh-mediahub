@@ -13,6 +13,10 @@ Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
   addon có thể yêu cầu tải lại từ các trang trước thay vì vượt ngân sách request.
 - Metadata phim bộ theo mùa/tập; tập không lấy được tên dùng nhãn `Tập N`.
 - Nguồn HTTPS từ Giant, Titan và Valkyrie, kèm phụ đề mà API cung cấp.
+- Từ 1.2.0, Valkyrie còn lấy nguồn từ API metadata mà web player gọi trực tiếp
+  (Miami/Boise, dự phòng Atlanta/Phoenix), song song với backend FrameXTV.
+  Backend có thể trả rỗng trong khi web vẫn có nguồn; không chỉ gọi backend nữa.
+  Kết quả thành công cache 30 giây; lỗi không cache. Nguồn độ phân giải cao đứng trước.
 - Giữ nguyên các lựa chọn chất lượng của nguồn, gồm Auto và 4K nếu phim có sẵn.
   Auto là chất lượng tự động, không bảo đảm luôn chọn 4K; chọn dòng `4K` riêng
   nếu muốn yêu cầu bản chất lượng cao. Không tự nâng độ phân giải hoặc gán HDR.
@@ -36,8 +40,11 @@ Mùa đặc biệt số 0 không được đưa vào danh sách mặc định. T
 metadata tập chi tiết; mùa sau vẫn có danh sách tập từ `episode_count`, tránh mất
 mùa trên những bộ rất dài. Đây là ngân sách request, không giới hạn số phim.
 
-Đây là addon không chính thức. Không sao chép cơ chế giải mã frontend, vượt
-đăng nhập, CAPTCHA hoặc DRM. Chỉ sử dụng các nội dung anh có quyền truy cập.
+Đây là addon không chính thức. Adapter Valkyrie gọi các dịch vụ metadata công khai
+`api.wecollege.net` và `enc-dec.app/api/dec-videasy` giống web player; không sao chép
+thuật toán giải mã frontend, không giải mã video/DRM, không vượt đăng nhập/CAPTCHA.
+Không trả seed tạm cho player, không lưu seed trong KV hay log. Chỉ sử dụng các nội
+dung anh có quyền truy cập. Các dịch vụ upstream này có thể thay đổi hoặc ngừng hoạt động.
 
 ## Phát triển
 

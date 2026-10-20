@@ -8,9 +8,9 @@ import { streamResults } from "./streams";
 
 export const app = new Hono();
 app.use("*", cors({ origin: "*", allowMethods: ["GET", "HEAD", "OPTIONS"] }));
-app.get("/", (c) => c.json({ name: "HoangThanh FrameXTV", version: "1.1.0", manifest: new URL("/manifest.json", c.req.url).href }));
+app.get("/", (c) => c.json({ name: "HoangThanh FrameXTV", version: "1.2.0", manifest: new URL("/manifest.json", c.req.url).href }));
 app.get("/manifest.json", (c) => c.json({
-  id: "com.hoangthanh.framextv", version: "1.1.0", name: "HoangThanh FrameXTV",
+  id: "com.hoangthanh.framextv", version: "1.2.0", name: "HoangThanh FrameXTV",
   description: "Catalog phim lẻ và phim bộ từ FrameXTV. Addon độc lập, không phải sản phẩm chính thức của FrameXTV.",
   resources: ["catalog", "meta", "stream", "subtitles"], types: ["movie", "series"], idPrefixes: ["framex:"],
   catalogs: [

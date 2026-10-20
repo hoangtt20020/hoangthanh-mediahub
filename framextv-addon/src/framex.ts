@@ -1,4 +1,4 @@
-import type { ApiEnvelope } from "./types";
+import type { ApiEnvelope, ApiStreams } from "./types";
 
 export const API_ORIGINS = [
   "https://api.framextv.tech",
@@ -10,7 +10,7 @@ const MAX_JSON_BYTES = 2 * 1024 * 1024;
 
 export class UpstreamError extends Error {}
 
-async function boundedJson(response: Response): Promise<unknown> {
+async function boundedText(response: Response): Promise<string> {
   if (!response.body) throw new UpstreamError("Empty response");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -32,12 +32,50 @@ async function boundedJson(response: Response): Promise<unknown> {
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return new TextDecoder().decode(bytes);
+}
+
+async function boundedJson(response: Response): Promise<unknown> {
+  return JSON.parse(await boundedText(response));
 }
 
 export class FramexClient {
   private requests = 0;
   constructor(private readonly fetcher: typeof fetch = fetch, private readonly cache?: Cache) {}
+
+  // Only the two public metadata services used by the FrameXTV web player.
+  // No user-supplied origins, redirects, video bodies or authorization cookies.
+  async webMetadata(url: string, init: RequestInit, text = false): Promise<unknown> {
+    const target = new URL(url);
+    if (!["https://api.wecollege.net", "https://enc-dec.app"].includes(target.origin) ||
+      target.username || target.password || this.requests >= 40) throw new UpstreamError("Metadata request unavailable");
+    this.requests += 1;
+    const response = await this.fetcher.call(globalThis, url, { ...init, redirect: "manual" });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new UpstreamError(`Metadata HTTP ${response.status}`);
+    }
+    return text ? boundedText(response) : boundedJson(response);
+  }
+
+  async webStreams(params: Record<string, string>, load: () => Promise<ApiStreams>): Promise<ApiStreams> {
+    const key = new Request(`https://framextv-cache.invalid/web-v1/valkyrie?${new URLSearchParams(params)}`);
+    if (this.cache) {
+      try {
+        const hit = await this.cache.match(key);
+        if (hit) {
+          const value = await boundedJson(hit) as ApiStreams;
+          if (value.success && Array.isArray(value.sources) && value.sources.length) return value;
+        }
+      } catch { /* Cache is optional. */ }
+    }
+    const value = await load();
+    if (value.success && value.sources.length && this.cache) {
+      try { await this.cache.put(key, Response.json(value, { headers: { "Cache-Control": "public, max-age=30" } })); }
+      catch { /* Cache errors cannot hide playable sources. */ }
+    }
+    return value;
+  }
 
   async cursor(type: string, search: string, skip: number): Promise<{ page: number; offset: number } | null> {
     if (!this.cache) return null;
