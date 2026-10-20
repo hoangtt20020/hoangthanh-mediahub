@@ -1,4 +1,6 @@
 import type { ApiEnvelope, ApiStreams } from "./types";
+import { FRAMEXTV_HEADERS } from "./http";
+import { normalizeStreams } from "./source-quality";
 
 export const API_ORIGINS = [
   "https://api.framextv.tech",
@@ -109,7 +111,7 @@ export class FramexClient {
     path: string, params: Record<string, string>, ttl: number, timeoutMs = 12_000,
   ): Promise<T> {
     const query = new URLSearchParams(params);
-    const cacheKey = new Request(`https://framextv-cache.invalid/v1${path}?${query}`);
+    const cacheKey = new Request(`https://framextv-cache.invalid/${path === "/api/stream" ? "browser-v2" : "v1"}${path}?${query}`);
     if (this.cache) {
       try {
         const cached = await this.cache.match(cacheKey);
@@ -122,16 +124,18 @@ export class FramexClient {
       try {
         this.requests += 1;
         const response = await this.fetcher.call(globalThis, `${origin}${path}?${query}`, {
-          headers: { Accept: "application/json" }, signal, redirect: "manual",
+          headers: { ...FRAMEXTV_HEADERS }, signal, redirect: "manual",
         });
         if (!response.ok) {
           await response.body?.cancel();
           if (response.status === 401 || response.status === 403) {
             throw new UpstreamError("Upstream denied access");
           }
+          if (response.status === 429) throw new UpstreamError("Upstream rate limited");
           continue;
         }
-        const payload = await boundedJson(response);
+        const raw = await boundedJson(response);
+        const payload = path === "/api/stream" ? normalizeStreams(raw) : raw;
         if (!payload || typeof payload !== "object" || !("success" in payload) ||
           typeof payload.success !== "boolean") continue;
         // A provider reporting no sources is a real empty result, not a reason
@@ -147,7 +151,7 @@ export class FramexClient {
         }
         return payload as T;
       } catch (error) {
-        if (error instanceof UpstreamError && error.message === "Upstream denied access") throw error;
+        if (error instanceof UpstreamError && ["Upstream denied access", "Upstream rate limited"].includes(error.message)) throw error;
       }
     }
     console.warn(JSON.stringify({ event: "framex_upstream_unavailable", path }));

@@ -81,6 +81,7 @@ export interface Meta {
 export interface Stream {
   name: string;
   title: string;
+  description: string;
   url: string;
   subtitles: Subtitle[];
   behaviorHints: {

@@ -4,6 +4,33 @@ Addon độc lập cho Stremio và ứng dụng Nuvio hỗ trợ giao thức add
 Nguồn dữ liệu là API được giao diện công khai của https://framextv.xyz sử dụng.
 Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
 
+## Cập nhật 1.3.0: header và chất lượng nguồn
+
+- Mọi request tới API FrameXTV dùng bộ header PC Chrome/118, Referer
+  `https://framextv.cc/`, Origin `https://framextv.cc`, Accept JSON và Accept-Language.
+  Cấu hình chung ở `src/http.ts`. Không áp header của API vào URL phát video.
+- Parser `src/source-quality.ts` đọc `sources`, `streams`, `data.sources`, mảng
+  `data`/mảng cấp cao nhất, và các biến thể `variants`/`qualities`/`files` bên trong.
+  Hỗ trợ `url`/`file`/`src`, nhãn chuỗi/số, `resolution` hoặc `height`; không dò
+  mọi URL trong JSON để tránh lấy nhầm poster/trailer. Có giới hạn số node/độ sâu.
+- Titan: giữ các nguồn hợp lệ, đưa 4K/2160p lên trước 1080p dự phòng; không chỉ
+  lấy phần tử đầu tiên. URL 4K không hợp lệ không làm mất nguồn 1080p còn dùng được.
+- Giant: không hardcode 1080p. Giữ `4K / Auto`, `2160p` khi API cung cấp;
+  Auto + metadata 2160p hiển thị `2160p / Auto`. Nếu API chỉ trả `1080p / Auto`
+  thì giữ nguyên, không tự nâng nhãn và không tải m3u8 để đoán chất lượng.
+- Stream dùng `{ streams: [...] }`, HTTPS URL, `name`, `title` và `description`
+  cùng nội dung, `behaviorHints` theo giao thức Stremio. Header phát video chỉ
+  giữ Referer/Origin/User-Agent do nguồn yêu cầu; không chuyển Cookie/Authorization.
+- Đổi cache key stream để tránh dùng payload cũ trước khi thêm header/parser.
+  Không retry/chuyển origin để né HTTP 401/403/429. Header không biến Worker
+  thành trình duyệt thật và không bảo đảm nguồn cung cấp 4K.
+
+Kiểm tra hợp đồng stream trên Worker thật:
+`node scripts/check-stream-contract.mjs https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev`.
+Script phân biệt PASS cấu trúc với quan sát `upstreamHas4K`; không báo 4K thành
+công chỉ vì JSON hợp lệ. Bộ smoke cũ vẫn giữ yêu cầu 4K và có thể FAIL khi
+upstream không có nguồn; không thay tiêu chí để che lỗi.
+
 ## Chức năng
 
 - Catalog phim lẻ và phim bộ, tìm kiếm, poster và mô tả.

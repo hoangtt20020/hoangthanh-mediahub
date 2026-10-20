@@ -18,7 +18,7 @@ async function check(name, run) {
 await check("manifest", async () => {
   const manifest = await json("/manifest.json");
   assert.equal(manifest.id, "com.hoangthanh.framextv");
-  assert.equal(manifest.version, "1.2.0");
+  assert.equal(manifest.version, "1.3.0");
   return { version: manifest.version };
 });
 const first = await json("/catalog/movie/framextv-movies.json");

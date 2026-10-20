@@ -2,13 +2,7 @@ import { FramexClient, PROVIDERS, mediaUrl } from "./framex";
 import { apiType, type Identity } from "./identity";
 import type { ApiStreams, ApiSubtitle, Stream, Subtitle } from "./types";
 import { webValkyrie } from "./valkyrie";
-
-function qualityRank(title: string): number {
-  const quality = title.split("\n").at(-1) || "";
-  if (/4k|2160/i.test(quality)) return 2160;
-  if (/1440|2k/i.test(quality)) return 1440;
-  return Number(quality.match(/(1080|720|480|360)/)?.[1] || 0);
-}
+import { qualityRank } from "./source-quality";
 
 function subtitles(items: ApiSubtitle[] = [], provider: string): Subtitle[] {
   const languages: Record<string, string> = { en: "eng", vi: "vie", es: "spa", fr: "fra", de: "deu",
@@ -53,7 +47,8 @@ export async function streamResults(client: FramexClient, identity: Identity): P
       for (const [key, value] of Object.entries({ ...payload.headers, ...source.headers })) {
         if (/^(referer|origin|user-agent)$/i.test(key) && typeof value === "string" && !/[\r\n]/.test(value)) headers[key] = value;
       }
-      return [{ url, name: `FrameXTV · ${provider}`, title: `${source.server || provider}\n${source.quality || "Auto"}`,
+      const description = `${source.server || provider}\n${source.quality || "Auto"}`;
+      return [{ url, name: `FrameXTV · ${provider}`, title: description, description,
         subtitles: subs, behaviorHints: {
           notWebReady: source.type !== "mp4" || Object.keys(headers).length > 0,
           bingeGroup: `framextv-${provider}-${source.quality || "auto"}`,
@@ -72,6 +67,6 @@ export async function streamResults(client: FramexClient, identity: Identity): P
     }
     for (const sub of result.value.subtitles) subs.set(sub.url, sub);
   }
-  streams.sort((left, right) => qualityRank(right.title) - qualityRank(left.title));
+  streams.sort((left, right) => qualityRank(right.title.split("\n").at(-1) || "") - qualityRank(left.title.split("\n").at(-1) || ""));
   return { streams, subtitles: [...subs.values()] };
 }
