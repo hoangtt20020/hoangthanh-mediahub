@@ -1,6 +1,26 @@
-# FrameXTV deployment — 19/10/2026
+# FrameXTV deployment
 
-## Bản hiện tại: 1.1.0 — bổ sung Valkyrie
+## 20/10/2026 — 1.2.0 đang khắc phục, CHƯA đạt kiểm thử 2160p trên Cloudflare
+
+- Đã deploy adapter nguồn web Valkyrie, ưu tiên trước backend; source `7125907`.
+- TypeScript + 31/31 unit/regression tests pass. Không đồng nghĩa live 4K pass.
+- Phim tái hiện chính xác: Spider-Man: Brand New Day, TMDB `969681`.
+- Trước và sau bản sửa: Worker vẫn chỉ trả 3 nguồn Giant/Titan cho phim này.
+- Backend FrameXTV `/api/stream?...provider=valkyrie` trả success=false, sources=[];
+  web player còn gọi metadata service trực tiếp nên không tương đương backend API.
+- Gọi metadata service cùng quy trình web từ máy local: seed HTTP 200; Miami/Boise
+  đều trả các nhãn 1080p/720p/480p/2160p. Chưa xác minh dữ liệu video 2160p của phim này.
+- Cùng bước seed từ Worker live: HTTP 429; sau khi bỏ gọi extractor trùng vẫn 429.
+  Không kết luận chắc chắn cơ chế giới hạn/IP của upstream chỉ từ HTTP status này.
+- Chẩn đoán an toàn: `/stream/movie/framex:movie:969681.json?diagnostics=1` chỉ trả
+  tên bước, HTTP status hoặc tên loại lỗi, không seed, raw metadata hay URL nguồn trong diagnostics.
+- Smoke suite live dừng ở kiểm tra catalog có mục trùng giữa hai trang; đây là lỗi
+  bổ sung cần theo dõi, không được báo cả suite pass. Kiểm tra 2160p riêng vẫn FAIL.
+- Cần lựa chọn kiến trúc tiếp theo: Nuvio provider chạy trên thiết bị, hoặc resolver
+  ở máy tính/NAS/server được người dùng chấp thuận; không tự tạo dịch vụ ngoài phạm vi.
+- Không xoay proxy/IP để né rate limit, không gán nhãn 4K giả, không tuyên bố đã hoàn thành.
+
+## Lịch sử 19/10/2026: 1.1.0 — bổ sung Valkyrie
 
 - Source được kiểm thử live: commit `4b0b9d9`.
 - GitHub Actions: https://github.com/hoangtt20020/hoangthanh-mediahub/actions/runs/39211807136
