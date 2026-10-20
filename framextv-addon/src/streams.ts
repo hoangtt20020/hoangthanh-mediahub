@@ -29,9 +29,12 @@ export async function streamResults(client: FramexClient, identity: Identity): P
     const params: Record<string, string> = { id: identity.tmdb, type: apiType(identity.type), provider };
     if (identity.season !== undefined) params.season = String(identity.season);
     if (identity.episode !== undefined) params.episode = String(identity.episode);
+    // Do not run two extractors for the same provider concurrently: both can
+    // request the same short-lived seed and exhaust the upstream rate limit.
+    const web = provider === "valkyrie" ? await webValkyrie(client, identity) : undefined;
     const attempts = await Promise.allSettled([
-      client.get<ApiStreams>("/api/stream", params, 30, 22_000),
-      ...(provider === "valkyrie" ? [webValkyrie(client, identity)] : []),
+      web?.success && web.sources.length ? Promise.resolve(web) :
+        client.get<ApiStreams>("/api/stream", params, 30, 22_000),
     ]);
     const payloads = attempts.flatMap((attempt) => attempt.status === "fulfilled" && attempt.value.success &&
       Array.isArray(attempt.value.sources) ? [attempt.value] : []);

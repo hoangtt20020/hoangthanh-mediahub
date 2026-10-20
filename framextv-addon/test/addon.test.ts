@@ -209,9 +209,13 @@ describe("FrameXTV addon", () => {
     { path: "/stream/series/framex:series:1399:2:3.json", type: "tv", id: "1399", season: "2", episode: "3" },
   ])("recovers selectable 2160p from the web source API when the backend returns no Valkyrie sources: $type", async (sample) => {
     const cities = new Set<string>();
+    const backendProviders = new Set<string>();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(String(input));
-      if (url.hostname.startsWith("api.framextv.")) return Response.json({ success: false, sources: [] });
+      if (url.hostname.startsWith("api.framextv.")) {
+        backendProviders.add(url.searchParams.get("provider")!);
+        return Response.json({ success: false, sources: [] });
+      }
       if (url.pathname === "/seed") return Response.json({ seed: "ephemeral-test-seed" });
       if (url.hostname === "api.wecollege.net") {
         cities.add(url.pathname.split("/")[1]!);
@@ -233,6 +237,7 @@ describe("FrameXTV addon", () => {
     const payload = await response.json() as { streams: { name: string; title: string; url: string }[] };
     expect(response.status).toBe(200);
     expect(cities).toEqual(new Set(["miami", "boise"]));
+    expect(backendProviders).toEqual(new Set(["giant", "titan"]));
     expect(payload.streams[0]?.title).toMatch(/\n2160p$/);
     expect(payload.streams.some((stream) => stream.title.endsWith("\nAuto"))).toBe(true);
     expect(payload.streams.every((stream) => stream.name === "FrameXTV · valkyrie")).toBe(true);

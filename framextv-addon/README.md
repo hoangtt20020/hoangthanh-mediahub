@@ -14,8 +14,9 @@ Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
 - Metadata phim bộ theo mùa/tập; tập không lấy được tên dùng nhãn `Tập N`.
 - Nguồn HTTPS từ Giant, Titan và Valkyrie, kèm phụ đề mà API cung cấp.
 - Từ 1.2.0, Valkyrie còn lấy nguồn từ API metadata mà web player gọi trực tiếp
-  (Miami/Boise, dự phòng Atlanta/Phoenix), song song với backend FrameXTV.
+  (Miami/Boise, dự phòng Atlanta/Phoenix), trước backend FrameXTV.
   Backend có thể trả rỗng trong khi web vẫn có nguồn; không chỉ gọi backend nữa.
+  Không chạy trùng hai extractor Valkyrie để tránh xin seed lặp; backend chỉ dự phòng.
   Kết quả thành công cache 30 giây; lỗi không cache. Nguồn độ phân giải cao đứng trước.
 - Giữ nguyên các lựa chọn chất lượng của nguồn, gồm Auto và 4K nếu phim có sẵn.
   Auto là chất lượng tự động, không bảo đảm luôn chọn 4K; chọn dòng `4K` riêng
