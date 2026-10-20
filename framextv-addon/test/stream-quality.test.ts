@@ -38,7 +38,7 @@ describe("browser headers and quality extraction", () => {
       { url: "https://cdn.example.com/2160.mp4", quality: "2160p" },
     ] } });
     expect(result.map((source) => source.url)).toEqual(["https://cdn.example.com/2160.mp4", "https://cdn.example.com/1080.mp4"]);
-    expect(result[0]).toMatchObject({ title: "titan\n2160p", behaviorHints: { notWebReady: false } });
+    expect(result[0]).toMatchObject({ title: "titan\n4K / Titan", behaviorHints: { notWebReady: false } });
   });
 
   it("extracts Titan 4K from nested quality maps without choosing the first 1080p link", async () => {
@@ -46,12 +46,12 @@ describe("browser headers and quality extraction", () => {
       "1080p": { file: "https://cdn.example.com/1080.mp4" },
       "4k": { file: "https://cdn.example.com/4k.mp4" },
     } }] });
-    expect(result[0]).toMatchObject({ url: "https://cdn.example.com/4k.mp4", title: "Titan\n4K" });
+    expect(result[0]).toMatchObject({ url: "https://cdn.example.com/4k.mp4", title: "Titan\n4K / Titan" });
   });
 
   it("accepts a top-level stream array without losing numeric quality or file fields", async () => {
     const result = await streams("titan", [{ file: "https://cdn.example.com/uhd.mp4", quality: 2160 }]);
-    expect(result[0]).toMatchObject({ url: "https://cdn.example.com/uhd.mp4", title: "titan\n2160p" });
+    expect(result[0]).toMatchObject({ url: "https://cdn.example.com/uhd.mp4", title: "titan\n4K / Titan" });
   });
 
   it("retains 1080p fallback if a supplied 4K URL is invalid", async () => {
@@ -60,14 +60,14 @@ describe("browser headers and quality extraction", () => {
       { url: "https://cdn.example.com/1080.mp4", quality: "1080p", type: "mp4" },
     ] });
     expect(result).toHaveLength(1);
-    expect(result[0]?.title).toBe("titan\n1080p");
+    expect(result[0]?.title).toBe("titan\n1080p / Titan");
   });
 
   it("does not hide data.sources 4K behind an empty top-level sources array", async () => {
     const result = await streams("titan", { success: true, sources: [], data: {
       sources: [{ url: "https://cdn.example.com/4k.mp4", quality: "2160p" }],
     } });
-    expect(result[0]?.title).toBe("titan\n2160p");
+    expect(result[0]?.title).toBe("titan\n4K / Titan");
   });
 
   it("keeps the higher-quality metadata when duplicate URLs are labeled 1080p and 4K", async () => {
@@ -76,16 +76,16 @@ describe("browser headers and quality extraction", () => {
       { url: "https://cdn.example.com/adaptive.mp4", quality: "4K" },
     ] });
     expect(result).toHaveLength(1);
-    expect(result[0]?.title).toBe("titan\n4K");
+    expect(result[0]?.title).toBe("titan\n4K / Titan");
   });
 
   it.each([
-    { quality: "4K / Auto", expected: "4K / Auto" },
-    { quality: "2160p", expected: "2160p" },
-    { quality: "Auto", resolution: "3840x2160", expected: "2160p / Auto" },
-    { quality: "Auto", height: 2160, expected: "2160p / Auto" },
-    { quality: "1080p / Auto", expected: "1080p / Auto" },
-    { quality: "Auto", expected: "Auto" },
+    { quality: "4K / Auto", expected: "4K / Giant · Auto" },
+    { quality: "2160p", expected: "4K / Giant" },
+    { quality: "Auto", resolution: "3840x2160", expected: "4K / Giant · Auto" },
+    { quality: "Auto", height: 2160, expected: "4K / Giant · Auto" },
+    { quality: "1080p / Auto", expected: "1080p / Giant · Auto" },
+    { quality: "Auto", expected: "Auto / Giant" },
   ])("uses Giant API metadata without inventing 4K: $expected", async ({ expected, ...metadata }) => {
     const result = await streams("giant", { success: true, sources: [{
       url: "https://cdn.example.com/master.m3u8", type: "hls", server: "Giant (English)", ...metadata,
@@ -101,7 +101,7 @@ describe("browser headers and quality extraction", () => {
     const result = await streams("titan", { success: true, headers: { Referer: "https://framextv.cc/", Authorization: "secret" },
       sources: [{ url: "https://cdn.example.com/movie.mp4", quality: "4k" }] });
     expect(result[0]).toMatchObject({ name: "FrameXTV · titan", url: "https://cdn.example.com/movie.mp4",
-      title: "titan\n4K", description: "titan\n4K", behaviorHints: {
+      title: "titan\n4K / Titan", description: "titan\n4K / Titan", behaviorHints: {
         notWebReady: true, proxyHeaders: { request: { Referer: "https://framextv.cc/" } },
       } });
     expect(JSON.stringify(result)).not.toContain("secret");

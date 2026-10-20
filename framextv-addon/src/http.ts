@@ -7,3 +7,10 @@ export const FRAMEXTV_HEADERS = Object.freeze({
   Accept: "application/json",
   "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
 });
+
+export class MetadataHttpError extends Error {
+  constructor(readonly status: number, readonly retryAfter: string | null = null) {
+    super(`Metadata HTTP ${status}`);
+    this.name = "MetadataHttpError";
+  }
+}

@@ -4,6 +4,32 @@ Addon độc lập cho Stremio và ứng dụng Nuvio hỗ trợ giao thức add
 Nguồn dữ liệu là API được giao diện công khai của https://framextv.xyz sử dụng.
 Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
 
+## Cập nhật 1.4.0: seed retry và fallback an toàn
+
+- `/seed` Valkyrie được gọi tối đa **3 lần tổng cộng** (2 lần thử lại), chỉ retry
+  HTTP 429. `Retry-After` hỗ trợ số giây và HTTP-date; không có/không hợp lệ thì
+  exponential backoff 500ms rồi 1000ms. Không rút ngắn thời gian server yêu cầu.
+- Ngân sách seed tối đa 8 giây, timeout từng lần tối đa 4 giây; nhánh web Valkyrie
+  tối đa 18 giây để còn ngân sách cho nguồn/phụ đề. Khi Retry-After vượt ngân sách
+  thì ngừng ngay và dùng nguồn dự phòng, không cố thử đủ 3 lần bất chấp thời gian.
+  Thời gian chờ bất đồng bộ không phải vòng lặp CPU; không có công việc chạy nền.
+- Titan/Giant được lấy độc lập song song. Valkyrie bị rate-limit sau retry thì
+  không gọi extractor backend Valkyrie thêm lần nữa; vẫn trả những nguồn Titan/
+  Giant đã lấy được. Lỗi một nhánh không làm request stream crash.
+- Nhãn `title` và `description`: `4K / Valkyrie` khi metadata xác nhận 2160p/4K,
+  `1080p / Titan`, `1080p / Giant`. HLS Auto giữ hậu tố `· Auto`; Valkyrie 1080p
+  chỉ ghi `1080p / Valkyrie`, không gán 4K theo tên provider. URL manifest không đổi.
+- Request seed giữ Origin/Referer Videasy như web, bổ sung User-Agent/Accept-Language
+  trình duyệt. Kiểm tra web công khai ngày 20/10/2026 không thấy cookie/token đăng
+  nhập cho seed; thử local không cookie/token nhận HTTP 200 và không có Set-Cookie.
+  Không tự bịa token, sao chép cookie bảo vệ hay luân chuyển IP để né giới hạn.
+- Chẩn đoán `?diagnostics=1` hiển thị mã HTTP, số lần và thời gian chờ, không có
+  seed, cookie, token hoặc URL video. HTTP 429 cố định vẫn có thể làm mất nguồn
+  4K; retry/fallback không phải cam kết vượt được hạn chế của upstream.
+
+Kiểm tra live retry/fallback:
+`node scripts/check-seed-fallback.mjs https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev`.
+
 ## Cập nhật 1.3.0: header và chất lượng nguồn
 
 - Mọi request tới API FrameXTV dùng bộ header PC Chrome/118, Referer
@@ -22,7 +48,8 @@ Không cần Google Drive, TMDB API key, KV hoặc secret runtime.
   cùng nội dung, `behaviorHints` theo giao thức Stremio. Header phát video chỉ
   giữ Referer/Origin/User-Agent do nguồn yêu cầu; không chuyển Cookie/Authorization.
 - Đổi cache key stream để tránh dùng payload cũ trước khi thêm header/parser.
-  Không retry/chuyển origin để né HTTP 401/403/429. Header không biến Worker
+  Không retry/chuyển origin để né HTTP 401/403/429 của backend FrameXTV; retry
+  có giới hạn riêng cho seed được mô tả ở mục 1.4.0. Header không biến Worker
   thành trình duyệt thật và không bảo đảm nguồn cung cấp 4K.
 
 Kiểm tra hợp đồng stream trên Worker thật:

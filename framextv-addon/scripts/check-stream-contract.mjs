@@ -9,7 +9,7 @@ async function json(path) {
   return response.json();
 }
 const manifest = await json("/manifest.json");
-assert.equal(manifest.version, "1.3.0");
+assert.equal(manifest.version, "1.4.0");
 console.log(JSON.stringify({ check: "manifest", status: "PASS", version: manifest.version }));
 function rank(text) {
   const quality = text.split("\n").at(-1);

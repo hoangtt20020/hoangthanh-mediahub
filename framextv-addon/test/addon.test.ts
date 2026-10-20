@@ -188,7 +188,7 @@ describe("FrameXTV addon", () => {
     expect(providers).toEqual(new Set(["giant", "titan", "valkyrie"]));
     expect(payload.streams).toHaveLength(3);
     expect(payload.streams.map((stream) => stream.title)).toEqual([
-      "Valkyrie (Miami 4K)\n4K", "Valkyrie (Miami 1080p)\n1080p", "Valkyrie (Miami Master 4K)\nAuto",
+      "Valkyrie (Miami 4K)\n4K / Valkyrie", "Valkyrie (Miami 1080p)\n1080p / Valkyrie", "Valkyrie (Miami Master 4K)\nAuto / Valkyrie",
     ]);
     expect(payload.streams[0]).toMatchObject({ name: "FrameXTV · valkyrie", subtitles: [{ lang: "vie" }],
       behaviorHints: { notWebReady: true, bingeGroup: "framextv-valkyrie-4K" } });
@@ -238,8 +238,8 @@ describe("FrameXTV addon", () => {
     expect(response.status).toBe(200);
     expect(cities).toEqual(new Set(["miami", "boise"]));
     expect(backendProviders).toEqual(new Set(["giant", "titan"]));
-    expect(payload.streams[0]?.title).toMatch(/\n2160p$/);
-    expect(payload.streams.some((stream) => stream.title.endsWith("\nAuto"))).toBe(true);
+    expect(payload.streams[0]?.title).toMatch(/\n4K \/ Valkyrie$/);
+    expect(payload.streams.some((stream) => stream.title.endsWith("\nAuto / Valkyrie"))).toBe(true);
     expect(payload.streams.every((stream) => stream.name === "FrameXTV · valkyrie")).toBe(true);
     const proxy = new URL(payload.streams[0]!.url);
     expect(proxy.origin).toBe("https://frappe.hybrows.workers.dev");

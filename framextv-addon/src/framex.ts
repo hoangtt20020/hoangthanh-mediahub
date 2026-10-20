@@ -1,5 +1,5 @@
 import type { ApiEnvelope, ApiStreams } from "./types";
-import { FRAMEXTV_HEADERS } from "./http";
+import { FRAMEXTV_HEADERS, MetadataHttpError } from "./http";
 import { normalizeStreams } from "./source-quality";
 
 export const API_ORIGINS = [
@@ -43,7 +43,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 export class FramexClient {
   private requests = 0;
-  readonly diagnostics: { stage: string; status?: number; reason?: string }[] = [];
+  readonly diagnostics: { stage: string; status?: number; reason?: string; attempt?: number; waitMs?: number }[] = [];
   constructor(private readonly fetcher: typeof fetch = fetch, private readonly cache?: Cache) {}
 
   // Only the two public metadata services used by the FrameXTV web player.
@@ -57,7 +57,7 @@ export class FramexClient {
     this.diagnostics.push({ stage: target.pathname, status: response.status });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new UpstreamError(`Metadata HTTP ${response.status}`);
+      throw new MetadataHttpError(response.status, response.headers.get("Retry-After"));
     }
     return text ? boundedText(response) : boundedJson(response);
   }

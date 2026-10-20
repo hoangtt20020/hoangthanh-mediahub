@@ -18,7 +18,7 @@ async function check(name, run) {
 await check("manifest", async () => {
   const manifest = await json("/manifest.json");
   assert.equal(manifest.id, "com.hoangthanh.framextv");
-  assert.equal(manifest.version, "1.3.0");
+  assert.equal(manifest.version, "1.4.0");
   return { version: manifest.version };
 });
 const first = await json("/catalog/movie/framextv-movies.json");
@@ -112,8 +112,8 @@ await check("hls-video-data", async () => {
 async function highResolutionSample(id, title) {
   const { streams } = await json(`/stream/movie/framex:movie:${id}.json`);
   const valkyrie = streams.filter((stream) => stream.name === "FrameXTV · valkyrie");
-  const automatic = valkyrie.find((stream) => stream.title.endsWith("\nAuto"));
-  const fourK = valkyrie.find((stream) => /\n(?:4k|2160p)$/i.test(stream.title));
+  const automatic = valkyrie.find((stream) => stream.title.endsWith("\nAuto / Valkyrie"));
+  const fourK = valkyrie.find((stream) => /\n(?:4k|2160p) \/ Valkyrie$/i.test(stream.title));
   assert(automatic && fourK, `${title} sample has no Valkyrie Auto/4K source`);
   const headers = automatic.behaviorHints?.proxyHeaders?.request || {};
   const masterResponse = await fetch(automatic.url, { headers, signal: AbortSignal.timeout(20_000) });

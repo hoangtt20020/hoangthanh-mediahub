@@ -26,8 +26,10 @@ export async function streamResults(client: FramexClient, identity: Identity): P
     // Do not run two extractors for the same provider concurrently: both can
     // request the same short-lived seed and exhaust the upstream rate limit.
     const web = provider === "valkyrie" ? await webValkyrie(client, identity) : undefined;
+    // Retrying the backend extractor after seed 429 would hit the same blocked
+    // provider again. Return the independently collected Titan/Giant sources.
     const attempts = await Promise.allSettled([
-      web?.success && web.sources.length ? Promise.resolve(web) :
+      web && ((web.success && web.sources.length > 0) || web.error) ? Promise.resolve(web) :
         client.get<ApiStreams>("/api/stream", params, 30, 22_000),
     ]);
     const payloads = attempts.flatMap((attempt) => attempt.status === "fulfilled" && attempt.value.success &&
@@ -47,7 +49,11 @@ export async function streamResults(client: FramexClient, identity: Identity): P
       for (const [key, value] of Object.entries({ ...payload.headers, ...source.headers })) {
         if (/^(referer|origin|user-agent)$/i.test(key) && typeof value === "string" && !/[\r\n]/.test(value)) headers[key] = value;
       }
-      const description = `${source.server || provider}\n${source.quality || "Auto"}`;
+      const rawQuality = source.quality || "Auto";
+      const rank = qualityRank(rawQuality);
+      const quality = rank === 2160 ? "4K" : rank > 0 ? `${rank}p` : rawQuality;
+      const providerName = provider[0]!.toUpperCase() + provider.slice(1);
+      const description = `${source.server || provider}\n${quality} / ${providerName}${rank > 0 && /\bauto\b/i.test(rawQuality) ? " · Auto" : ""}`;
       return [{ url, name: `FrameXTV · ${provider}`, title: description, description,
         subtitles: subs, behaviorHints: {
           notWebReady: source.type !== "mp4" || Object.keys(headers).length > 0,
