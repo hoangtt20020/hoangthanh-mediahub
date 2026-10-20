@@ -1,5 +1,38 @@
 # FrameXTV deployment
 
+## 20/10/2026 — 1.4.0: retry seed 429 và fallback đã kiểm thử live
+
+- Source: `f635b71`; GitHub Actions deploy **Success**:
+  https://github.com/hoangtt20020/hoangthanh-mediahub/actions/runs/39386576562
+- TypeScript + **65/65 kiểm thử PASS**, Worker dry-run build PASS.
+- Seed tối đa 3 lần gọi, exponential backoff 500ms/1000ms, tôn trọng Retry-After
+  dạng giây hoặc HTTP-date. Ngân sách seed 8s, mỗi lần tối đa 4s; nhánh web 18s.
+- Retry-After dài hơn ngân sách thì không retry sớm, chuyển sang nguồn dự phòng.
+  Không gọi lại backend Valkyrie sau khi nhánh web đã bị rate-limit/hết ngân sách.
+- Các nguồn khác được thu thập độc lập; title/description ghi chất lượng và provider:
+  `4K / Valkyrie` chỉ khi source xác nhận 4K/2160p, `1080p / Titan`,
+  `1080p / Giant · Auto`. Valkyrie 1080p không được gán nhãn 4K.
+- Kiểm tra public frontend: GET seed không có cookie/token đăng nhập; thử local
+  không cookie/token nhận HTTP 200, có seed, không Set-Cookie/WWW-Authenticate.
+  Không kết luận điều này loại trừ mọi cơ chế chống bot của upstream.
+
+### Kết quả thực tế sau deploy
+
+`node scripts/check-seed-fallback.mjs https://hoangthanh-framextv.hoangthanh-media-hub.workers.dev`:
+
+- **PASS**, manifest 1.4.0; stream response **HTTP 200**.
+- Spider-Man: Brand New Day: seed gọi **3 lần**, HTTP **429 / 429 / 429**.
+- Đã chờ **500ms**, rồi **1000ms**, sau đó dừng với `attempts_exhausted`.
+- Trả 3 nguồn fallback: 2 `1080p / Giant · Auto`, 1 `1080p / Titan`.
+- Thời gian đo stream request: **2015ms** (một mẫu, không phải cam kết latency).
+- `upstreamHas4K: false`: xác nhận retry/fallback hoạt động, **không** tuyên bố
+  đã vượt rate-limit hoặc phát được nguồn 4K.
+
+`node scripts/check-stream-contract.mjs ...`: **4 PASS** (manifest và stream của
+Spider-Man, Interstellar, Game of Thrones S01E01). Cả ba có 3 nguồn fallback đúng
+nhãn, không trùng URL, description/title thống nhất, sắp xếp chất lượng đúng.
+Các kiểm tra này xác nhận API/giao thức, không phải thử phát hết phim trên TV.
+
 ## 20/10/2026 — 1.3.0: browser headers, parser chất lượng và hợp đồng Stremio
 
 - Source: `71f841d`; GitHub Actions deploy thành công:

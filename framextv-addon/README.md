@@ -41,9 +41,9 @@ Kiểm tra live retry/fallback:
   mọi URL trong JSON để tránh lấy nhầm poster/trailer. Có giới hạn số node/độ sâu.
 - Titan: giữ các nguồn hợp lệ, đưa 4K/2160p lên trước 1080p dự phòng; không chỉ
   lấy phần tử đầu tiên. URL 4K không hợp lệ không làm mất nguồn 1080p còn dùng được.
-- Giant: không hardcode 1080p. Giữ `4K / Auto`, `2160p` khi API cung cấp;
-  Auto + metadata 2160p hiển thị `2160p / Auto`. Nếu API chỉ trả `1080p / Auto`
-  thì giữ nguyên, không tự nâng nhãn và không tải m3u8 để đoán chất lượng.
+- Giant: không hardcode 1080p. Nhận biết `4K / Auto`, `2160p` và metadata độ phân
+  giải khi API cung cấp. Từ 1.4.0, nhãn hiển thị thêm provider như `4K / Giant · Auto`
+  hoặc `1080p / Giant · Auto`; không tự nâng nhãn và không tải m3u8 để đoán chất lượng.
 - Stream dùng `{ streams: [...] }`, HTTPS URL, `name`, `title` và `description`
   cùng nội dung, `behaviorHints` theo giao thức Stremio. Header phát video chỉ
   giữ Referer/Origin/User-Agent do nguồn yêu cầu; không chuyển Cookie/Authorization.
