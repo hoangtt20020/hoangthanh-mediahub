@@ -28,7 +28,10 @@ export async function webValkyrie(client: FramexClient, identity: Identity): Pro
     const headers = { Accept: "*/*", Origin: ORIGIN, Referer: REFERER };
     try {
       const seedData = object(await client.webMetadata(`https://api.wecollege.net/seed?mediaId=${identity.tmdb}`, { headers, signal }));
-      if (typeof seedData.seed !== "string" || !seedData.seed || seedData.seed.length > 4096) return empty();
+      if (typeof seedData.seed !== "string" || !seedData.seed || seedData.seed.length > 4096) {
+        client.diagnostics.push({ stage: "seed", reason: "invalid_seed_response" });
+        return empty();
+      }
       const seed = seedData.seed;
       async function city(name: string): Promise<ApiStreams> {
         const query = new URLSearchParams({ mediaType: apiType(identity.type), tmdbId: identity.tmdb, enc: "2", seed });
@@ -41,7 +44,10 @@ export async function webValkyrie(client: FramexClient, identity: Identity): Pro
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, id: identity.tmdb, seed }), signal,
         }));
-        if (decoded.status !== 200) return empty();
+        if (decoded.status !== 200) {
+          client.diagnostics.push({ stage: `decode_${name}`, reason: "invalid_metadata_response" });
+          return empty();
+        }
         const result = object(decoded.result);
         const sources: ApiSource[] = [];
         const server = `Valkyrie (${name[0]!.toUpperCase()}${name.slice(1)})`;
@@ -74,7 +80,8 @@ export async function webValkyrie(client: FramexClient, identity: Identity): Pro
       if (!payload.sources.length && !signal.aborted) payload = await cities(["atlanta", "phoenix"]);
       console.log(JSON.stringify({ event: "framex_provider_result", provider: "valkyrie", channel: "web", sources: payload.sources.length }));
       return payload;
-    } catch {
+    } catch (error) {
+      client.diagnostics.push({ stage: "web_valkyrie", reason: error instanceof Error ? error.name : "unknown" });
       console.warn(JSON.stringify({ event: "framex_provider_unavailable", provider: "valkyrie", channel: "web" }));
       return empty();
     }

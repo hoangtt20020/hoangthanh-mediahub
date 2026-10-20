@@ -57,8 +57,10 @@ app.get("/:resource/:type/:id", async (c) => {
   const identity = parseId(id.slice(0, -5));
   c.header("Cache-Control", "no-store");
   if (!identity || identity.type !== c.req.param("type")) return c.json({ [resource === "stream" ? "streams" : "subtitles"]: [] });
-  const payload = await streamResults(await createClient(), identity);
-  return c.json(resource === "stream" ? { streams: payload.streams } : { subtitles: payload.subtitles });
+  const client = await createClient();
+  const payload = await streamResults(client, identity);
+  const diagnostics = c.req.query("diagnostics") === "1" ? { diagnostics: client.diagnostics } : {};
+  return c.json(resource === "stream" ? { streams: payload.streams, ...diagnostics } : { subtitles: payload.subtitles, ...diagnostics });
 });
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));

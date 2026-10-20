@@ -41,6 +41,7 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 export class FramexClient {
   private requests = 0;
+  readonly diagnostics: { stage: string; status?: number; reason?: string }[] = [];
   constructor(private readonly fetcher: typeof fetch = fetch, private readonly cache?: Cache) {}
 
   // Only the two public metadata services used by the FrameXTV web player.
@@ -51,6 +52,7 @@ export class FramexClient {
       target.username || target.password || this.requests >= 40) throw new UpstreamError("Metadata request unavailable");
     this.requests += 1;
     const response = await this.fetcher.call(globalThis, url, { ...init, redirect: "manual" });
+    this.diagnostics.push({ stage: target.pathname, status: response.status });
     if (!response.ok) {
       await response.body?.cancel();
       throw new UpstreamError(`Metadata HTTP ${response.status}`);
