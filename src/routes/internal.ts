@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { errorMessage, log } from "../lib/log";
-import type { Bindings } from "../lib/types";
+import type { Bindings, DriveIndexEntry } from "../lib/types";
 import { getAccessToken, getDriveIndex, getDriveRoots, putAccessToken, putDriveRoots } from "../services/cache";
 import { configuredDriveFolderIds, exchangeServiceAccountToken, tokenNeedsRefresh } from "../services/gdrive";
 import { reindexDrive, ReindexError } from "../services/reindex";
@@ -106,7 +106,7 @@ interface UnmatchedDiagnostic {
   suggestion: string;
 }
 
-function describeUnmatched(fileId: string, entry: { fileName?: string; modifiedTime: string; seriesFolderId?: string }): UnmatchedDiagnostic {
+function describeUnmatched(fileId: string, entry: DriveIndexEntry): UnmatchedDiagnostic {
   const fileName = entry.fileName?.trim() || "(không có tên file trong drive:index)";
   if (entry.seriesFolderId || looksLikeEpisodeFileName(fileName)) {
     return {
@@ -132,8 +132,8 @@ function describeUnmatched(fileId: string, entry: { fileName?: string; modifiedT
     fileName,
     modifiedTime: entry.modifiedTime,
     category: "movie",
-    reason,
-    suggestion: "tt1234567 - Ten Phim (2025).mkv",
+    reason: entry.unmatchedReason ?? reason,
+    suggestion: "Dùng IMDb ID thật - Tên phim (Năm).mkv hoặc Tên phim [tmdb-movie-ID].mkv (thay ID bằng mã phim trên TMDB)",
   };
 }
 

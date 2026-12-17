@@ -70,6 +70,7 @@ export interface AccessTokenRecord {
 }
 
 export interface DriveIndexEntry {
+  unmatchedReason?: string;
   modifiedTime: string;
   imdbId: string | null;
   parserVersion?: number;

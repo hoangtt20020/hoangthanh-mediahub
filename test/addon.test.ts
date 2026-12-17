@@ -223,7 +223,7 @@ describe("HoangThanh MediaHub", () => {
         {
           fileName: "The.Unknown.Movie.2025.1080p.mkv",
           category: "movie",
-          suggestion: "tt1234567 - Ten Phim (2025).mkv",
+          suggestion: expect.stringContaining("[tmdb-movie-ID]"),
         },
       ],
     });

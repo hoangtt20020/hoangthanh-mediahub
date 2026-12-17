@@ -59,6 +59,7 @@ interface TmdbSeasonResponse {
 }
 
 export interface ParsedFileName {
+  tmdbMovieId?: string;
   imdbId: string | null;
   title: string;
   year: number | null;
@@ -94,10 +95,21 @@ export function looksLikeEpisodeFileName(fileName: string): boolean {
 export function parseMovieFileName(fileName: string): ParsedFileName {
   const withoutExtension = fileName.replace(/\.[^.]+$/, "");
   const imdbMatch = withoutExtension.match(/\b(tt\d{7,10})\b/i);
-  const yearMatch = withoutExtension.match(/(?:^|[\s._\-\[(])(19\d{2}|20\d{2})(?=$|[\s._\-\])])/);
-  let titleSource = withoutExtension.replace(/\btt\d{7,10}\b/gi, " ");
-  const yearIndex = titleSource.search(/(?:^|[\s._\-\[(])(?:19\d{2}|20\d{2})(?=$|[\s._\-\])])/);
-  if (yearIndex >= 0) titleSource = titleSource.slice(0, yearIndex);
+  const tmdbMovieId = withoutExtension.match(/\[tmdb-movie-([1-9]\d*)\]/i)?.[1];
+  let titleSource = withoutExtension.replace(/\[tmdb-movie-\d+\]|\btt\d+\b/gi, " ").trim();
+  const leadingYear = titleSource.match(/^\[?(19\d{2}|20\d{2})\]?[\s._-]+/);
+  const yearPattern = /(?:^|[\s._\-\[(])(19\d{2}|20\d{2})(?=$|[\s._\-\])])/;
+  // A second release year can follow a numeric title, e.g. 1917 (2019).
+  const afterPrefix = leadingYear ? titleSource.slice(leadingYear[0].length) : titleSource;
+  const numericTitle = leadingYear && /^\((?:19|20)\d{2}\)/.test(afterPrefix);
+  const yearMatch = afterPrefix.match(yearPattern);
+  const year = yearMatch?.[1] ?? leadingYear?.[1];
+  titleSource = numericTitle ? leadingYear[1]! : afterPrefix;
+  if (!numericTitle && yearMatch) {
+    const suffix = afterPrefix.slice(yearMatch.index! + yearMatch[0].length);
+    const alternate = suffix.match(/^[)\]]?\s*(?:LT|ViEDuB)\s+-\s+(.+)$/i);
+    titleSource = alternate?.[1] ?? afterPrefix.slice(0, yearMatch.index);
+  }
   const releaseTagIndex = titleSource.search(
     /(?:^|[\s._\-\[(])(?:2160p|1080p|720p|480p|uhd|bluray|blu-ray|brrip|web-dl|webdl|webrip|hdtv|remux|x264|x265|h264|h265|hevc|av1|hdr10?|dolby[ ._-]?vision|dv|aac|ac3|dts)(?=$|[\s._\-\])])/i,
   );
@@ -110,19 +122,28 @@ export function parseMovieFileName(fileName: string): ParsedFileName {
     .replace(/[._]+/g, " ")
     .replace(/\s+-\s+/g, " ")
     .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\s+(?:LT|ViEDuB|ViE)$/i, "")
     .trim();
 
   return {
     imdbId: imdbMatch?.[1]?.toLowerCase() ?? null,
     title,
-    year: yearMatch?.[1] ? Number(yearMatch[1]) : null,
+    year: year ? Number(year) : null,
+    ...(tmdbMovieId ? { tmdbMovieId } : {}),
   };
+}
+
+class TmdbError extends Error {
+  constructor(readonly statusCode: number, path: string) {
+    super(`TMDB request failed (${statusCode}) for ${path}`);
+  }
 }
 
 async function tmdbGet<T>(path: string, apiKey: string, params: Record<string, string> = {}): Promise<T> {
   const query = new URLSearchParams({ api_key: apiKey, language: "vi-VN", ...params });
   const response = await fetch(`${TMDB_API}${path}?${query.toString()}`);
-  if (!response.ok) throw new Error(`TMDB request failed (${response.status}) for ${path}`);
+  if (!response.ok) throw new TmdbError(response.status, path);
   return response.json<T>();
 }
 
@@ -140,8 +161,22 @@ function toMovie(details: TmdbDetails, fallbackImdbId: string | null): TmdbMovie
   };
 }
 
-export async function resolveMovie(file: DriveFile, apiKey: string): Promise<TmdbMovie | null> {
-  if (looksLikeEpisodeFileName(file.name)) return null;
+type MovieMatch = { movie: TmdbMovie } | { reason: string };
+
+function alternateMovieTitle(title: string): string | null {
+  const shorter = title.replace(/\s+(?:1|phiêu lưu ký)$/iu, "").trim();
+  return shorter && shorter !== title ? shorter : null;
+}
+
+export function movieRequestBudget(fileName: string): number {
+  const parsed = parseMovieFileName(fileName);
+  if (parsed.imdbId) return 2;
+  if (parsed.tmdbMovieId) return 1;
+  return alternateMovieTitle(parsed.title) ? 3 : 2;
+}
+
+export async function resolveMovie(file: DriveFile, apiKey: string): Promise<MovieMatch> {
+  if (looksLikeEpisodeFileName(file.name)) return { reason: "Tên file có số tập" };
   const parsed = parseMovieFileName(file.name);
   let summary: TmdbSummary | undefined;
 
@@ -152,18 +187,37 @@ export async function resolveMovie(file: DriveFile, apiKey: string): Promise<Tmd
       { external_source: "imdb_id" },
     );
     summary = found.movie_results?.[0];
+  } else if (parsed.tmdbMovieId) {
+    summary = { id: Number(parsed.tmdbMovieId) };
   } else if (parsed.title) {
     const searchParams: Record<string, string> = { query: parsed.title, include_adult: "false" };
     if (parsed.year) searchParams.year = String(parsed.year);
     const found = await tmdbGet<TmdbSearchResponse>("/search/movie", apiKey, searchParams);
     summary = found.results?.[0];
+    const alternate = alternateMovieTitle(parsed.title);
+    if (!summary && alternate) {
+      const matches = await tmdbGet<TmdbSearchResponse>("/search/movie", apiKey, { ...searchParams, query: alternate });
+      const exact = matches.results?.filter(item => [item.title, item.original_title]
+        .some(title => title?.localeCompare(alternate, "vi", { sensitivity: "base" }) === 0));
+      if (exact?.length === 1) summary = exact[0];
+    }
   }
 
-  if (!summary) return null;
-  const details = await tmdbGet<TmdbDetails>(`/movie/${summary.id}`, apiKey, {
-    append_to_response: "external_ids",
-  });
-  return toMovie(details, parsed.imdbId);
+  if (!summary) return { reason: parsed.imdbId
+    ? `TMDB không tìm thấy phim với IMDb ID ${parsed.imdbId}`
+    : parsed.title ? `TMDB không có kết quả cho “${parsed.title}” (${parsed.year ?? "không rõ năm"})`
+      : "Không đọc được tên phim hoặc mã phim" };
+  try {
+    const details = await tmdbGet<TmdbDetails>(`/movie/${summary.id}`, apiKey, {
+      append_to_response: "external_ids",
+    });
+    const movie = toMovie(details, parsed.imdbId);
+    return movie ? { movie } : { reason: `Phim TMDB ${summary.id} thiếu IMDb ID hợp lệ` };
+  } catch (error) {
+    if (error instanceof TmdbError && error.statusCode === 404)
+      return { reason: `TMDB không tìm thấy movie ID ${summary.id}` };
+    throw error;
+  }
 }
 
 export async function resolveSeries(

@@ -26,6 +26,7 @@ import {
 import { configuredDriveFolderIds, listDriveVideosFromRoots } from "./gdrive";
 import {
   episodeKey,
+  movieRequestBudget,
   parseEpisodeFileName,
   parseMovieFileName,
   resolveMovie,
@@ -184,7 +185,9 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
     }
   }
   for (const file of movieFiles) {
-    if (changedFile(file, driveIndex[file.id], "movie")) tasks.push({ kind: "movie", file, cost: 2 });
+    if (changedFile(file, driveIndex[file.id], "movie")) {
+      tasks.push({ kind: "movie", file, cost: movieRequestBudget(file.name) });
+    }
   }
   for (const file of orphanEpisodes) {
     if (changedFile(file, driveIndex[file.id])) tasks.push({ kind: "orphan", file, cost: 0 });
@@ -214,8 +217,8 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
 
       if (task.kind === "movie") {
         const previous = driveIndex[task.file.id];
-        const tmdb = await resolveMovie(task.file, env.TMDB_API_KEY);
-        if (!tmdb) {
+        const match = await resolveMovie(task.file, env.TMDB_API_KEY);
+        if ("reason" in match) {
           if (previous?.mediaType === "movie" && previous.imdbId) {
             await deleteMovie(env.MEDIAHUB_KV, previous.imdbId);
             if (catalogById.delete(previous.imdbId)) catalogChanged = true;
@@ -225,11 +228,14 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
             imdbId: null,
             parserVersion: PARSER_VERSION,
             fileName: task.file.name,
+            unmatchedReason: match.reason,
+            mediaType: "movie",
           };
           indexChanged = true;
           unmatched += 1;
           continue;
         }
+        const tmdb = match.movie;
         const movie = {
           ...tmdb,
           driveFileId: task.file.id,
