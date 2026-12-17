@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { errorMessage, log } from "./lib/log";
 import type { Bindings } from "./lib/types";
-import { movieCatalog, seriesCatalog } from "./routes/catalog";
+import { movieCatalog, ratedCatalog, seriesCatalog } from "./routes/catalog";
 import { adminPage } from "./routes/admin";
 import { adminLibraries, denyPublicRefresh, manualReindex, refreshTokenJob, unmatchedDiagnostics } from "./routes/internal";
 import { manifest } from "./routes/manifest";
@@ -17,6 +17,8 @@ app.use("*", cors({ origin: "*", allowMethods: ["GET", "HEAD", "POST", "PUT", "O
 app.get("/", (c) => c.json({ name: "HoangThanh MediaHub", manifest: "/manifest.json" }));
 app.get("/admin", adminPage);
 app.get("/manifest.json", manifest);
+app.get("/catalog/movie/mediahub-imdb.json", ratedCatalog);
+app.get("/catalog/movie/mediahub-imdb/:extra", ratedCatalog);
   app.get("/catalog/movie/hoangthanh-mediahub.json", movieCatalog);
   app.get("/catalog/series/hoangthanh-mediahub-series.json", seriesCatalog);
   app.get("/catalog/movie/hoangthanh-mediahub/:extra", movieCatalog);

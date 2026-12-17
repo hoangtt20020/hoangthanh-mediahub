@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { previewFields } from "../lib/catalog-preview";
 import type { Bindings } from "../lib/types";
 import { getCatalog, getSeriesCatalog } from "../services/cache";
 
@@ -9,6 +10,7 @@ const PAGE_SIZE = 100;
 async function catalogResponse(
   c: Context<{ Bindings: Bindings }>,
   type: "movie" | "series",
+  ranked = false,
 ): Promise<Response> {
   // Read the raw URL segment: Hono's param() decodes percent escapes, which
   // would turn an encoded '&' in a search title into an argument separator.
@@ -32,12 +34,21 @@ async function catalogResponse(
   const filtered = search
     ? entries.filter((entry) => entry.title.toLocaleLowerCase("vi").includes(search))
     : entries;
-  const metas = filtered.slice(skip, skip + PAGE_SIZE).map((entry) => ({
+  const enriched = type === "movie" ? filtered.map(entry => ({
+    ...entry, ...previewFields(entry.imdbId, entry),
+  })) : filtered;
+  const ordered = ranked ? enriched.filter(entry => Number(entry.imdbRating) > 0)
+    .sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating) || a.imdbId.localeCompare(b.imdbId)) : enriched;
+  const metas = ordered.slice(skip, skip + PAGE_SIZE).map((entry) => ({
     id: entry.imdbId,
     type,
     name: entry.title,
     poster: entry.poster ?? undefined,
     releaseInfo: entry.year ? String(entry.year) : undefined,
+    description: entry.description,
+    genres: entry.genres,
+    runtime: entry.runtime,
+    imdbRating: entry.imdbRating,
   }));
   c.header("Cache-Control", "no-cache");
   return c.json({ metas });
@@ -49,4 +60,8 @@ export function movieCatalog(c: Context<{ Bindings: Bindings }>): Promise<Respon
 
 export function seriesCatalog(c: Context<{ Bindings: Bindings }>): Promise<Response> {
   return catalogResponse(c, "series");
+}
+
+export function ratedCatalog(c: Context<{ Bindings: Bindings }>): Promise<Response> {
+  return catalogResponse(c, "movie", true);
 }

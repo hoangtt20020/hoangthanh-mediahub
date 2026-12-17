@@ -160,6 +160,18 @@ describe("HoangThanh MediaHub", () => {
     fetchMock.mockRestore();
   });
 
+  it("ranks only rated library movies before applying skip", async () => {
+    const entries = [7.2, null, 8.9, 8].map((rating, index) => ({
+      imdbId: `tt123456${index}`, title: `Film ${index}`, year: 2025, poster: null,
+      imdbRating: rating?.toString(), description: "Tóm tắt", genres: ["Gia đình"], runtime: "102 min",
+    }));
+    kv.values.set("catalog:index", JSON.stringify(entries));
+    const result = await app.request("/catalog/movie/mediahub-imdb/skip=1.json", undefined, env);
+    const { metas } = await result.json<{ metas: { imdbRating: string }[] }>();
+    expect(metas.map((m: { imdbRating: string }) => m.imdbRating)).toEqual(["8", "7.2"]);
+    expect(metas[0]).toMatchObject({ description: "Tóm tắt", genres: ["Gia đình"], runtime: "102 min" });
+  });
+
   it("returns the required Stremio manifest", async () => {
     const response = await app.request("/manifest.json", undefined, env);
     expect(response.status).toBe(200);

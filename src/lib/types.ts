@@ -1,3 +1,4 @@
+import type { MovieExtras } from "./movie-preview";
 export type Bindings = Env;
 export type SecretBindings = Pick<
   Env,
@@ -8,7 +9,7 @@ export type SecretBindings = Pick<
   | "REINDEX_SECRET"
 >;
 
-export interface MovieRecord {
+export interface MovieRecord extends MovieExtras {
   imdbId: string;
   driveFileId: string;
   title: string;
@@ -21,7 +22,7 @@ export interface MovieRecord {
   modifiedTime: string;
 }
 
-export interface CatalogEntry {
+export interface CatalogEntry extends MovieExtras {
   imdbId: string;
   title: string;
   poster: string | null;
@@ -97,7 +98,7 @@ export interface DriveFolderRef {
   name: string;
 }
 
-export interface TmdbMovie {
+export interface TmdbMovie extends MovieExtras {
   imdbId: string;
   title: string;
   year: number | null;

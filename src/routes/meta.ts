@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { previewFields } from "../lib/catalog-preview";
 import type { Bindings } from "../lib/types";
 import { getMovie, getSeriesMeta } from "../services/cache";
 
@@ -18,7 +19,7 @@ export async function movieMeta(c: Context<{ Bindings: Bindings }>): Promise<Res
       name: movie.title,
       poster: movie.poster ?? undefined,
       background: movie.background ?? undefined,
-      description: movie.overview,
+      ...previewFields(imdbId, { ...movie, description: movie.overview || movie.description }),
       releaseInfo: movie.year ? String(movie.year) : undefined,
     },
   });

@@ -24,6 +24,7 @@ import {
   putSeriesMeta,
 } from "./cache";
 import { configuredDriveFolderIds, listDriveVideosFromRoots } from "./gdrive";
+import { cinemetaExtras, type MovieExtras } from "../lib/movie-preview";
 import {
   episodeKey,
   movieRequestBudget,
@@ -186,7 +187,7 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
   }
   for (const file of movieFiles) {
     if (changedFile(file, driveIndex[file.id], "movie")) {
-      tasks.push({ kind: "movie", file, cost: movieRequestBudget(file.name) });
+      tasks.push({ kind: "movie", file, cost: movieRequestBudget(file.name) + 1 });
     }
   }
   for (const file of orphanEpisodes) {
@@ -236,8 +237,21 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
           continue;
         }
         const tmdb = match.movie;
+        let enrichment: MovieExtras = {};
+        try {
+          enrichment = await cinemetaExtras(tmdb.imdbId);
+        } catch (error) {
+          log("warn", "movie_rating_unavailable", { imdbId: tmdb.imdbId, error: String(error) });
+        }
+        const extras = {
+          description: tmdb.overview || enrichment.description,
+          genres: tmdb.genres ?? enrichment.genres,
+          runtime: tmdb.runtime || enrichment.runtime,
+          imdbRating: enrichment.imdbRating ?? catalogById.get(tmdb.imdbId)?.imdbRating,
+        };
         const movie = {
           ...tmdb,
+          ...extras,
           driveFileId: task.file.id,
           fileSize: task.file.size ? Number(task.file.size) : null,
           mimeType: task.file.mimeType,
@@ -253,7 +267,7 @@ export async function reindexDrive(env: Bindings): Promise<ReindexResult> {
           });
         }
         await putMovie(env.MEDIAHUB_KV, movie);
-        catalogById.set(movie.imdbId, preview(movie.imdbId, movie.title, movie.poster, movie.year));
+        catalogById.set(movie.imdbId, { ...preview(movie.imdbId, movie.title, movie.poster, movie.year), ...extras });
         catalogChanged = true;
         driveIndex[task.file.id] = {
           modifiedTime: task.file.modifiedTime,

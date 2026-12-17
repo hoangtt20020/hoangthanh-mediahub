@@ -30,6 +30,9 @@ jobs:
         run: npm ci
       - name: Typecheck and test
         run: npm run check
+      - name: Enrich existing movie previews
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node --experimental-strip-types scripts/prepare-previews.mjs
       - name: Deploy to Cloudflare Workers
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: npx wrangler deploy --minify

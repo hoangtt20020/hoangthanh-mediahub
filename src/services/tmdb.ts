@@ -14,6 +14,8 @@ interface TmdbSummary {
 }
 
 interface TmdbDetails extends TmdbSummary {
+  runtime?: number;
+  genres?: { name: string }[];
   imdb_id?: string | null;
   external_ids?: { imdb_id?: string | null };
 }
@@ -158,6 +160,8 @@ function toMovie(details: TmdbDetails, fallbackImdbId: string | null): TmdbMovie
     poster: details.poster_path ? `${IMAGE_BASE}/w500${details.poster_path}` : null,
     background: details.backdrop_path ? `${IMAGE_BASE}/w1280${details.backdrop_path}` : null,
     overview: details.overview ?? "",
+    runtime: details.runtime && details.runtime > 0 ? `${details.runtime} min` : undefined,
+    genres: details.genres?.map(genre => genre.name).filter(Boolean),
   };
 }
 
