@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { previewFields } from "../lib/catalog-preview";
+import { catalogPoster, previewFields } from "../lib/catalog-preview";
 import type { Bindings } from "../lib/types";
 import { getCatalog, getSeriesCatalog } from "../services/cache";
 
@@ -43,7 +43,7 @@ async function catalogResponse(
     id: entry.imdbId,
     type,
     name: entry.title,
-    poster: entry.poster ?? undefined,
+    poster: type === "movie" ? catalogPoster(url.origin, entry.imdbId, entry.poster, entry.imdbRating) : entry.poster ?? undefined,
     releaseInfo: entry.year ? String(entry.year) : undefined,
     description: entry.description,
     genres: entry.genres,

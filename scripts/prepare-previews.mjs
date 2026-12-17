@@ -1,5 +1,6 @@
 // Migrate public previews at deploy time, without writing Drive mappings or using an admin secret.
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { renderPoster } from "./rated-poster.mjs";
 import { cinemetaExtras } from "../src/lib/movie-preview.ts";
 
 const base = "https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev";
@@ -30,6 +31,8 @@ for (let skip = 0; ; skip += 100) {
 }
 const entries = [...ids.values()];
 const snapshot = {};
+const posterDir = new URL("../public/posters/", import.meta.url);
+await mkdir(posterDir, { recursive: true });
 let unavailable = 0;
 for (let i = 0; i < entries.length; i += 6) {
   await Promise.all(entries.slice(i, i + 6).map(async item => {
@@ -37,7 +40,13 @@ for (let i = 0; i < entries.length; i += 6) {
     let extra;
     try { extra = await retry(() => cinemetaExtras(item.id)); }
     catch { unavailable++; extra = {}; }
+    const rating = extra.imdbRating || item.imdbRating;
+    const source = meta?.poster;
+    let ratedPoster;
+    try { ratedPoster = await retry(() => renderPoster(item.id, source, rating, posterDir)); }
+    catch (error) { console.warn(String(error)); }
     snapshot[item.id] = {
+      ratedPoster, posterSource: ratedPoster ? source : undefined, posterRating: ratedPoster ? rating : undefined,
       description: meta?.description || item.description || extra.description,
       genres: meta?.genres ?? item.genres ?? extra.genres,
       runtime: meta?.runtime || item.runtime || extra.runtime,
@@ -47,4 +56,5 @@ for (let i = 0; i < entries.length; i += 6) {
 }
 if (entries.length && unavailable === entries.length) throw new Error("Cinemeta unavailable");
 await writeFile(new URL("../src/lib/legacy-previews.json", import.meta.url), JSON.stringify(snapshot));
-console.log(JSON.stringify({ movies: entries.length, rated: Object.values(snapshot).filter(v => v.imdbRating).length, unavailable }));
+console.log(JSON.stringify({ movies: entries.length, rated: Object.values(snapshot).filter(v => v.imdbRating).length,
+  posters: Object.values(snapshot).filter(v => v.ratedPoster).length, unavailable }));

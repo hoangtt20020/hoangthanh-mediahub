@@ -4,4 +4,5 @@ work/
 .dev.vars
 dist/
 coverage/
+public/posters/
 *.log

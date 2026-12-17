@@ -1,6 +1,8 @@
 name: Check and deploy Worker
 
 on:
+  schedule:
+    - cron: "47 2 * * *"
   push:
     branches: [main]
     paths-ignore: ["framextv-addon/**", ".github/workflows/framextv.yml"]
@@ -31,10 +33,10 @@ jobs:
       - name: Typecheck and test
         run: npm run check
       - name: Enrich existing movie previews
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: node --experimental-strip-types scripts/prepare-previews.mjs
       - name: Deploy to Cloudflare Workers
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: npx wrangler deploy --minify
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
