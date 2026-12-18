@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { app } from "../src/index";
+import { app as worker, ViewerRegistry } from "../src/index";
+const token = "a".repeat(72);
+const app = {
+  request(path: string, init: RequestInit | undefined, env: Bindings) {
+    const url = new URL(path, "http://localhost");
+    if (/^\/(manifest\.json|catalog\/|meta\/|stream\/|proxy\/)/.test(url.pathname))
+      url.pathname = "/v/" + token + url.pathname;
+    return worker.request(url.href,init,env);
+  },
+};
 import { looksLikeEpisodeFileName, parseEpisodeFileName, parseMovieFileName } from "../src/services/tmdb";
 import { configuredDriveFolderIds, listDriveVideosFromRoots, tokenNeedsRefresh } from "../src/services/gdrive";
 import type { AccessTokenRecord, Bindings, MovieRecord, SeriesFilesRecord, SeriesMetaRecord } from "../src/lib/types";
@@ -63,6 +72,7 @@ const seriesFiles: SeriesFilesRecord = {
 function makeEnv(kv: MemoryKv): Bindings {
   return {
     MEDIAHUB_KV: kv as unknown as KVNamespace,
+    VIEWERS: { idFromName: () => "library", get: () => ({fetch: () => new Response(null, {status:204})}) } as unknown as DurableObjectNamespace,
     TMDB_API_KEY: "test",
     GDRIVE_SA_CLIENT_EMAIL: "test@example.com",
     GDRIVE_SA_PRIVATE_KEY: "test",
@@ -182,6 +192,35 @@ describe("HoangThanh MediaHub", () => {
       types: ["movie", "series"],
       idPrefixes: ["tt"],
     });
+  });
+
+  it("revokes previously issued playback and catalog URLs without affecting another viewer", async () => {
+    const rows = new Map();
+    const storage = {get:rows.get.bind(rows),put:rows.set.bind(rows),delete:rows.delete.bind(rows),list:()=>rows};
+    const registry = new ViewerRegistry({storage} as unknown as DurableObjectState);
+    env.VIEWERS = {idFromName:()=>"library",get:()=>({fetch:(url:string,init:RequestInit)=>registry.fetch(new Request(url,init))})} as unknown as DurableObjectNamespace;
+    const headers = {Authorization:"Bearer secret","Content-Type":"application/json"};
+    const issue = async (name:string) => {
+      const response = await worker.request("/admin/viewers",{method:"POST",headers,body:JSON.stringify({name})},env);
+      expect(response.status).toBe(201);
+      const {id,url} = await response.json<{id:string;url:string}>();
+      return {id,base:url.replace("/manifest.json","")};
+    };
+    const a = await issue("TV A"), b = await issue("TV B");
+    const catalog = "/catalog/movie/hoangthanh-mediahub.json";
+    const stream = "/stream/movie/tt1234567.json";
+    const playback = (await (await worker.request(a.base+stream,{},env)).json<{streams:{url:string}[]}>()).streams[0]!.url;
+    expect((await worker.request(a.base+catalog,{},env)).status).toBe(200);
+    expect((await worker.request("/admin/viewers/"+a.id,{method:"DELETE",headers},env)).status).toBe(204);
+    for (const url of [a.base+catalog,a.base+stream,a.base+"/manifest.json",playback]) {
+      expect((await worker.request(url,{headers:{Range:"bytes=0-15"}},env)).status).toBe(403);
+    }
+    expect((await worker.request(playback,{method:"HEAD"},env)).status).toBe(403);
+    expect((await worker.request(b.base+catalog,{},env)).status).toBe(200);
+    for (const url of [catalog,stream,"/proxy/movie/tt1234567","/manifest.json"])
+      expect((await worker.request(url,{},env)).status).toBe(404);
+    expect((await worker.request("/admin/viewers",{},env)).status).toBe(401);
+    expect((await worker.request("/build"+catalog,{},env)).status).toBe(403);
   });
 
   it("serves a no-store admin page without embedding the reindex secret", async () => {
@@ -503,7 +542,7 @@ describe("HoangThanh MediaHub", () => {
   it("returns a private proxy URL for a series episode", async () => {
     const response = await app.request("https://media.example/stream/series/tt0088509:1:127.json", undefined, env);
     const text = await response.text();
-    expect(text).toContain("https://media.example/proxy/series/tt0088509/1/127");
+    expect(text).toContain(`https://media.example/v/${token}/proxy/series/tt0088509/1/127`);
     expect(text).not.toContain(seriesFiles.episodes["1:127"]!.driveFileId);
     expect(text).not.toContain("never-exposed-token");
   });
@@ -515,7 +554,7 @@ describe("HoangThanh MediaHub", () => {
       env,
     );
     const text = await response.text();
-    expect(text).toContain("https://media.example/proxy/movie/tt1234567");
+    expect(text).toContain(`https://media.example/v/${token}/proxy/movie/tt1234567`);
     expect(text).not.toContain(movie.driveFileId);
     expect(text).not.toContain("never-exposed-token");
   });

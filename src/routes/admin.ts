@@ -46,6 +46,15 @@ const ADMIN_HTML = `<!doctype html>
     </form>
     <p class="hint">Secret chỉ được gửi qua HTTPS trong header Authorization và không lưu trên trình duyệt. Có thể dán folder ID hoặc URL thư mục Drive.</p>
     <pre id="result" role="status"></pre>
+    <h2>Link xem riêng</h2>
+    <label for="viewer-name">Tên người xem</label>
+    <input id="viewer-name" maxlength="80" placeholder="Ví dụ: TV nhà anh">
+    <button id="issue">Tạo link addon</button>
+    <button id="list-viewers" class="secondary">Danh sách người xem</button>
+    <p id="share-status" role="status"></p>
+    <input id="share-url" aria-label="Link cài addon riêng" readonly hidden>
+    <button id="copy-share" hidden>Sao chép link</button>
+    <div id="viewers"></div>
   </main>
   <script>
     const form = document.getElementById('reindex-form');
@@ -59,6 +68,47 @@ const ADMIN_HTML = `<!doctype html>
     const saveReindex = document.getElementById('save-reindex');
     const unmatched = document.getElementById('unmatched');
     const result = document.getElementById('result');
+    const shareUrl = document.getElementById('share-url');
+    const copyShare = document.getElementById('copy-share');
+    const shareStatus = document.getElementById('share-status');
+    async function viewerApi(path = '', method = 'GET', body) {
+      const r = await fetch('/admin/viewers' + path, { method, headers:authHeaders(true), body });
+      if (!r.ok) throw new Error((await r.json()).error || 'Yêu cầu thất bại');
+      return r.status === 204 ? null : r.json();
+    }
+    async function listViewers() {
+      const list = await viewerApi();
+      const rows = document.getElementById('viewers');
+      rows.replaceChildren();
+      for (const viewer of list) {
+        const row = document.createElement('p');
+        row.textContent = viewer.name + ' · ' + new Date(viewer.created).toLocaleString('vi') + ' ';
+        const revoke = document.createElement('button');
+        revoke.className = 'danger'; revoke.textContent = 'Thu hồi';
+        revoke.onclick = async () => {
+          if (!confirm('Thu hồi link của ' + viewer.name + '?')) return;
+          try { await viewerApi('/' + viewer.id, 'DELETE'); shareUrl.value = ''; shareUrl.hidden = copyShare.hidden = true;
+            shareStatus.textContent = 'Đã thu hồi link của ' + viewer.name; await listViewers(); }
+          catch (e) { shareStatus.textContent = e.message; }
+        };
+        row.append(revoke); rows.append(row);
+      }
+    }
+    document.getElementById('list-viewers').onclick = () => listViewers().catch(e => shareStatus.textContent = e.message);
+    document.getElementById('issue').onclick = async (event) => {
+      const button = event.currentTarget; button.disabled = true;
+      try {
+        const name = document.getElementById('viewer-name').value.trim();
+        const data = await viewerApi('', 'POST', JSON.stringify({name}));
+        shareUrl.value = data.url; shareUrl.hidden = copyShare.hidden = false;
+        shareStatus.textContent = 'Đã tạo link cho ' + name + '. Hãy sao chép ngay. Link chỉ hiển thị một lần.';
+        await listViewers();
+      } catch (e) { shareStatus.textContent = e.message; } finally { button.disabled = false; }
+    };
+    copyShare.onclick = async () => {
+      try { await navigator.clipboard.writeText(shareUrl.value); shareStatus.textContent = 'Đã sao chép link'; }
+      catch { shareUrl.select(); shareStatus.textContent = 'Hãy sao chép link đã chọn'; }
+    };
     const buttons = [load, add, save, saveReindex, submit, unmatched];
     function setBusy(busy) { buttons.forEach((button) => button.disabled = busy); }
     function authHeaders(json = false) {

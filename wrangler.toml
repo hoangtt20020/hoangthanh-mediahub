@@ -3,6 +3,15 @@ main = "src/index.ts"
 compatibility_date = "2026-09-03"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "VIEWERS"
+class_name = "ViewerRegistry"
+
+[[migrations]]
+tag = "viewer-links-v1"
+new_sqlite_classes = ["ViewerRegistry"]
 
 [assets]
 directory = "./public"
@@ -34,3 +43,6 @@ crons = ["*/15 * * * *", "17 2 * * *"]
 [observability]
 enabled = true
 head_sampling_rate = 1
+
+[observability.logs]
+invocation_logs = false

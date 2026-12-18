@@ -20,7 +20,7 @@ async function safeSecretEquals(provided: string, expected: string): Promise<boo
   return difference === 0;
 }
 
-async function isAuthorized(c: Context<{ Bindings: Bindings }>): Promise<boolean> {
+export async function isAuthorized(c: Context<{ Bindings: Bindings }>): Promise<boolean> {
   const bearer = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
   const provided = bearer ?? c.req.query("secret") ?? "";
   return Boolean(provided && await safeSecretEquals(provided, c.env.REINDEX_SECRET));

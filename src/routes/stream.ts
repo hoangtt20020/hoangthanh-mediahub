@@ -7,7 +7,7 @@ export async function movieStream(c: Context<{ Bindings: Bindings }>): Promise<R
   if (!/^tt\d{7,10}$/.test(imdbId)) return c.json({ streams: [] });
   const movie = await getMovie(c.env.MEDIAHUB_KV, imdbId);
   if (!movie) return c.json({ streams: [] });
-  const origin = new URL(c.req.url).origin;
+  const origin = c.req.url.split("/stream/")[0];
   return c.json({
     streams: [{
       url: `${origin}/proxy/movie/${encodeURIComponent(imdbId)}`,
@@ -28,7 +28,7 @@ export async function seriesStream(c: Context<{ Bindings: Bindings }>): Promise<
   const files = await getSeriesFiles(c.env.MEDIAHUB_KV, imdbId);
   const file = files?.episodes[`${season}:${episode}`];
   if (!file) return c.json({ streams: [] });
-  const origin = new URL(c.req.url).origin;
+  const origin = c.req.url.split("/stream/")[0];
   return c.json({
     streams: [{
       url: `${origin}/proxy/series/${encodeURIComponent(imdbId)}/${season}/${episode}`,

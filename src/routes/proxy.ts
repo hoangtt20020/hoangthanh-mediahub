@@ -44,6 +44,12 @@ async function proxyDrive(
     }
 
     const headers = new Headers();
+    if (!upstream.ok) {
+      await upstream.body?.cancel();
+      const range = upstream.headers.get("content-range");
+      if (upstream.status === 416 && range) headers.set("content-range", range);
+      return new Response(null, {status:upstream.status,headers});
+    }
     for (const name of FORWARDED_HEADERS) {
       const value = upstream.headers.get(name);
       if (value !== null) headers.set(name, value);

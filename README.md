@@ -5,7 +5,7 @@ Stremio addon dành cho thư viện phim cá nhân trong Google Drive. Addon h�
 ## Bản đang chạy
 
 - Worker: `https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev`
-- Manifest cài Stremio: `https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev/manifest.json`
+- Tạo link cài Stremio riêng cho từng người trong trang Admin.
 - Phiên bản này đã được kiểm thử E2E với Google Drive thật, gồm HTTP Range `bytes=0-1023`.
 
 ## Kiến trúc và giới hạn
@@ -157,6 +157,8 @@ File trùng IMDb và các tập trong cùng bộ không tạo thêm thẻ catalo
 Nếu thư mục quét lỗi, các tổng file chỉ tính phần quét được, còn catalog có thể
 giữ dữ liệu cũ để tránh xóa nhầm. Dùng nút **Xem file chưa ghép TMDB** để sửa tên.
 
+Các đường dẫn Stremio dưới đây có tiền tố `/v/{token}` riêng cho mỗi người xem.
+
 - `GET /manifest.json`
 - `GET /catalog/movie/hoangthanh-mediahub.json?skip=0&search=...`
 - `GET /catalog/series/hoangthanh-mediahub-series.json?skip=0&search=...`
@@ -173,15 +175,15 @@ giữ dữ liệu cũ để tránh xóa nhầm. Dùng nút **Xem file chưa ghé
 
 ## Cài vào Stremio
 
-Sau khi deploy, mở **Stremio → Addons → Install via URL** và dán:
+Trong trang Admin, nhập REINDEX_SECRET, đặt tên người xem và bấm **Tạo link addon**. Sao chép link vừa tạo vào **Stremio → Addons → Install via URL**.
 
-`https://hoangthanh-mediahub.hoangthanh-media-hub.workers.dev/manifest.json`
+Để khóa một link đã gửi, mở **Danh sách người xem**, chọn **Thu hồi** rồi xác nhận. Mỗi yêu cầu mới dùng link đó sẽ bị chặn.
 
 Các catalog **HoangThanh MediaHub - Movies** và **HoangThanh MediaHub - Series** sẽ xuất hiện sau khi reindex hoàn tất. Mở Dragon Ball để chọn từng tập; proxy vẫn hỗ trợ seek bằng HTTP Range.
 
 ## Checklist E2E
 
-1. `GET /manifest.json` trả JSON đúng schema.
+1. `GET /v/{token}/manifest.json` trả JSON đúng schema.
 2. Gọi `/reindex` đến `complete: true`, rồi đọc `catalog:index` từ KV.
 3. Catalog trả phim thật; lấy một `imdbId`.
 4. Stream response chỉ chứa URL proxy của Worker.

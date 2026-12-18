@@ -12,9 +12,20 @@ async function retry(work) {
     }
   }
 }
+let buildPrefix = "";
+const headers = {};
+const manifestProbe = await retry(() => fetch(base + "/manifest.json"));
+if (manifestProbe.status === 404 || manifestProbe.status === 403) {
+  buildPrefix = "/build";
+  const endpoint = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  endpoint.searchParams.set("audience", "mediahub-posters");
+  const identity = await fetch(endpoint, {headers:{Authorization:"Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}});
+  if (!identity.ok) throw new Error("Cannot obtain workflow identity");
+  headers.Authorization = "Bearer " + (await identity.json()).value;
+}
 async function read(path) {
   return retry(async () => {
-    const res = await fetch(base + path, { signal: AbortSignal.timeout(20000) });
+    const res = await fetch(base + buildPrefix + path, { headers, signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`MediaHub HTTP ${res.status}`);
     return res.json();
   });

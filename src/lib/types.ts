@@ -1,5 +1,5 @@
 import type { MovieExtras } from "./movie-preview";
-export type Bindings = Env;
+export type Bindings = Env & { VIEWERS: DurableObjectNamespace };
 export type SecretBindings = Pick<
   Env,
   | "TMDB_API_KEY"
