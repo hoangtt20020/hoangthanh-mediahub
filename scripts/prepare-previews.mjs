@@ -14,7 +14,7 @@ async function retry(work) {
 }
 let buildPrefix = "";
 const headers = {};
-const manifestProbe = await retry(() => fetch(base + "/manifest.json"));
+const manifestProbe = await retry(() => fetch(base + "/manifest.json", { signal: AbortSignal.timeout(15000) }));
 if (manifestProbe.status === 404 || manifestProbe.status === 403) {
   buildPrefix = "/build";
   const endpoint = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
@@ -26,7 +26,7 @@ if (manifestProbe.status === 404 || manifestProbe.status === 403) {
 async function read(path) {
   return retry(async () => {
     const res = await fetch(base + buildPrefix + path, { headers, signal: AbortSignal.timeout(20000) });
-    if (!res.ok) throw new Error(`MediaHub HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`MediaHub HTTP ${res.status} reading ${buildPrefix + path}`);
     return res.json();
   });
 }

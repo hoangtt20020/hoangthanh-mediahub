@@ -1,6 +1,7 @@
 name: Check and deploy Worker
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: "47 2 * * *"
   push:
@@ -34,7 +35,9 @@ jobs:
       - name: Typecheck and test
         run: npm run check
       - name: Enrich existing movie previews
+        id: previews
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: ${{ github.event_name == 'push' }}
         run: node --experimental-strip-types scripts/prepare-previews.mjs
       - name: Deploy to Cloudflare Workers
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

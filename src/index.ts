@@ -59,11 +59,19 @@ app.use("/build/*", async (c,next) => {
   try {
     const {payload} = await jwtVerify(c.req.header("Authorization")?.replace(/^Bearer /,"") ?? "", jwks, {
       issuer, audience:"mediahub-posters", algorithms:["RS256"],
-      subject:"repo:hoangtt20020/hoangthanh-mediahub:ref:refs/heads/main",
     });
-    if (payload.workflow_ref !== "hoangtt20020/hoangthanh-mediahub/.github/workflows/deploy.yml@refs/heads/main")
+    if (payload.repository_id !== "1354522605" ||
+        payload.repository_owner_id !== "305374908" ||
+        payload.ref !== "refs/heads/main" ||
+        payload.workflow_ref !== "hoangtt20020/hoangthanh-mediahub/.github/workflows/deploy.yml@refs/heads/main" ||
+        !["push", "schedule", "workflow_dispatch"].includes(String(payload.event_name))) {
+      log("warn", "poster_build_claims_rejected");
       return c.json({error:"Forbidden"},403);
-  } catch { return c.json({error:"Forbidden"},403); }
+    }
+  } catch (error) {
+    if (c.req.header("Authorization")) log("warn", "poster_build_verification_failed", {error: error instanceof Error ? error.name : "UnknownError"});
+    return c.json({error:"Forbidden"},403);
+  }
   await next();
   c.header("Cache-Control","private, no-store");
 });
